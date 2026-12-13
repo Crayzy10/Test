@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">Tiên Kiếm Ký</string>
+    <string name="choose_path_title">CHỌN CON ĐƯỜNG TU TIÊN</string>
+    <string name="choose_path_subtitle">Chọn môn phái để bước vào Tiên Giới</string>
+    <string name="class_kiem_tu">Kiếm Tu</string>
+    <string name="class_ma_tu">Ma Tu</string>
+    <string name="class_kiem_tu_desc">Chính đạo ngự kiếm, xuất chiêu sắc bén tầm gần và phóng kiếm khí.</string>
+    <string name="class_ma_tu_desc">Ma đạo luyện hồn, tung chưởng lực linh khí tầm xa uy lực bạo phát.</string>
+    <string name="enter_world">Bắt Đầu Tu Luyện</string>
+    <string name="map_home">Tiên Gia (Nhà)</string>
+    <string name="map_phong_chau">Núi Phong Châu</string>
+    <string name="map_quy_vuc">Quỷ Vực</string>
+    <string name="quest_title">Nhiệm Vụ</string>
+    <string name="quest_minimize">Thu nhỏ</string>
+    <string name="quest_expand">Mở rộng</string>
+    <string name="profile_title">Thông Tin Nhân Vật</string>
+    <string name="stats_hp">Máu</string>
+    <string name="stats_atk">Sức Đánh</string>
+    <string name="stats_crit">Chí Mạng</string>
+    <string name="stats_def">Giáp</string>
+    <string name="stats_ki">Linh Khí</string>
+    <string name="equipment_title">Trang Bị</string>
+    <string name="bag_title">Hành Trang</string>
+    <string name="attack_btn">Đánh</string>
+    <string name="skill_locked">Chưa mở</string>
+    <string name="interact_npc">Nói chuyện</string>
+    <string name="enter_portal">Qua Map</string>
+    <string name="close">Đóng</string>
+</resources>

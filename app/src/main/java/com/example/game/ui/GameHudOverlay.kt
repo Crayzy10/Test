@@ -1,0 +1,941 @@
+package com.example.game.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocalPharmacy
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QuestionAnswer
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.game.model.CultivatorClass
+import com.example.game.model.GameMapId
+import com.example.game.model.GameUiState
+import com.example.game.model.SkillSlotInfo
+import com.example.ui.theme.DemonCrimson
+import com.example.ui.theme.DemonViolet
+import com.example.ui.theme.HpRed
+import com.example.ui.theme.ImmortalGold
+import com.example.ui.theme.KiBlueBright
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.ObsidianPanel
+import com.example.ui.theme.SpiritCyan
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun GameHudOverlay(
+    state: GameUiState,
+    onOpenProfile: () -> Unit,
+    onOpenUpgrade: () -> Unit,
+    onOpenInventory: () -> Unit,
+    onToggleQuest: () -> Unit,
+    onSwitchMap: (GameMapId) -> Unit,
+    onMoveLeftChanged: (Boolean) -> Unit,
+    onMoveRightChanged: (Boolean) -> Unit,
+    onFlyHeldChanged: (Boolean) -> Unit,
+    onAttack: () -> Unit,
+    onUseSkill1: () -> Unit,
+    onLockedSkillClick: (SkillSlotInfo) -> Unit,
+    onInteract: () -> Unit,
+    onUsePotion: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val classAccent = if (state.player.cultivatorClass == CultivatorClass.KIEM_TU) SpiritCyan else DemonViolet
+    val potionCount = state.player.bagItems.firstOrNull { it.isConsumable }?.quantity ?: 0
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        // TOP BAR: Profile Pill + Map Switcher + Quick Upgrade/Bag + Collapsible Quest Tracker
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PlayerProfileHudCard(
+                    state = state,
+                    accent = classAccent,
+                    onClick = onOpenProfile,
+                )
+
+                MapChipButton(
+                    currentMap = state.currentMap,
+                    onQuickTeleport = {
+                        val next = when (state.currentMap) {
+                            GameMapId.TIEN_GIA -> GameMapId.NUI_PHONG_CHAU
+                            GameMapId.NUI_PHONG_CHAU -> GameMapId.QUY_VUC
+                            GameMapId.QUY_VUC -> GameMapId.TIEN_GIA
+                        }
+                        onSwitchMap(next)
+                    },
+                )
+
+                QuickCultivationChips(
+                    khiVan = state.player.khiVan,
+                    onOpenUpgrade = onOpenUpgrade,
+                    onOpenInventory = onOpenInventory,
+                )
+            }
+
+            // Top-Right: Collapsible Quest Tracker
+            CollapsibleQuestTracker(
+                state = state,
+                onToggle = onToggleQuest,
+            )
+        }
+
+        // TOP-CENTER TRANSIENT NOTICE BANNER
+        AnimatedVisibility(
+            visible = state.bannerMessage != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp),
+        ) {
+            Surface(
+                color = Color(0xDF0B172A),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, ImmortalGold.copy(alpha = 0.75f)),
+            ) {
+                Text(
+                    text = state.bannerMessage.orEmpty(),
+                    color = ImmortalGold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        // BOTTOM CONTROLS: Movement Pad (Left) & Skill Bar + Attack Button (Right)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            // Bottom-Left: D-Pad Left / Right + Jump & Fly
+            MovementControlCluster(
+                accent = classAccent,
+                onMoveLeftChanged = onMoveLeftChanged,
+                onMoveRightChanged = onMoveRightChanged,
+                onFlyHeldChanged = onFlyHeldChanged,
+            )
+
+            // Bottom-Right: Contextual Interact + Potion + 4 Locked Skill Slots + Attack Button
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Contextual Interact Button when near NPC, Shrine, or Portal
+                val interactLabel = when {
+                    state.nearPortal && state.portalDestination == GameMapId.NUI_PHONG_CHAU -> "Vào Núi Phong Châu"
+                    state.nearPortal && state.portalDestination == GameMapId.QUY_VUC -> "Tiến Vào Quỷ Vực"
+                    state.nearPortal && state.portalDestination == GameMapId.TIEN_GIA -> "Về Tiên Gia"
+                    state.nearNpc -> "Nói chuyện Sư Phụ"
+                    state.nearShrine -> "Hồi Phục Tiên Tuyền"
+                    else -> null
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (interactLabel != null) {
+                        Surface(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onInteract)
+                                .testTag("interact_button"),
+                            color = ImmortalGold,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QuestionAnswer,
+                                    contentDescription = interactLabel,
+                                    tint = ObsidianBg,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = interactLabel,
+                                    color = ObsidianBg,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
+                    // Quick Healing Pill Button
+                    Surface(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onUsePotion)
+                            .testTag("use_potion_button"),
+                        color = ObsidianPanel,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.7f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalPharmacy,
+                                contentDescription = "Dùng Hồi Huyết Đan",
+                                tint = Color(0xFF34D399),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Đan ($potionCount)",
+                                color = TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                // Skill Slots (Skill 1 unlocked + 3 Locked slots) + Main Round Attack Button
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.lockedSkills.forEachIndexed { idx, skill ->
+                        if (!skill.isLocked && idx == 0) {
+                            Skill1ActionButton(
+                                skill = skill,
+                                cooldownMs = state.skill1CooldownMs,
+                                maxCooldownMs = state.skill1MaxCooldownMs,
+                                onClick = onUseSkill1,
+                            )
+                        } else {
+                            LockedSkillSlotButton(
+                                skill = skill,
+                                index = idx,
+                                onClick = { onLockedSkillClick(skill) },
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    // Primary Round Normal Attack Button
+                    AttackActionButton(
+                        onAttack = onAttack,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerProfileHudCard(
+    state: GameUiState,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val player = state.player
+    val hpFraction = (player.currentHp.toFloat() / player.maxHp.toFloat()).coerceIn(0f, 1f)
+    val kiFraction = (player.currentKi.toFloat() / player.maxKi.toFloat()).coerceIn(0f, 1f)
+
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("open_profile_button"),
+        color = ObsidianPanel,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.4.dp, accent.copy(alpha = 0.75f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box {
+                Image(
+                    painter = painterResource(id = R.drawable.char_portrait),
+                    contentDescription = "Hồ sơ nhân vật",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, ImmortalGold, CircleShape),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = "C.${player.level}",
+                        color = ObsidianBg,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.width(148.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = player.cultivatorClass.displayName,
+                        color = ImmortalGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = SpiritCyan,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = "Hồ sơ",
+                            color = SpiritCyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                // HP Bar
+                HudStatBar(
+                    label = "HP",
+                    valueText = "${player.currentHp}/${player.maxHp}",
+                    fraction = hpFraction,
+                    barColor = HpRed,
+                )
+                // Linh Khí Bar
+                HudStatBar(
+                    label = "KI",
+                    valueText = "${player.currentKi}/${player.maxKi}",
+                    fraction = kiFraction,
+                    barColor = KiBlueBright,
+                )
+                Text(
+                    text = "${player.realmName} · SM ${player.sucManh}",
+                    color = ImmortalGold.copy(alpha = 0.92f),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudStatBar(
+    label: String,
+    valueText: String,
+    fraction: Float,
+    barColor: Color,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(14.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF1E293B))
+            .border(0.6.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction)
+                .background(barColor),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = valueText,
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MapChipButton(
+    currentMap: GameMapId,
+    onQuickTeleport: () -> Unit,
+) {
+    val mapAccent = when (currentMap) {
+        GameMapId.TIEN_GIA -> SpiritCyan
+        GameMapId.NUI_PHONG_CHAU -> DemonViolet
+        GameMapId.QUY_VUC -> DemonCrimson
+    }
+    val nextLabel = when (currentMap) {
+        GameMapId.TIEN_GIA -> "Qua Phong Châu"
+        GameMapId.NUI_PHONG_CHAU -> "Vào Quỷ Vực"
+        GameMapId.QUY_VUC -> "Về Tiên Gia"
+    }
+    Surface(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onQuickTeleport)
+            .testTag("map_switch_button"),
+        color = ObsidianPanel,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, mapAccent.copy(alpha = 0.65f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Map,
+                contentDescription = "Bản đồ",
+                tint = mapAccent,
+                modifier = Modifier.size(16.dp),
+            )
+            Column {
+                Text(
+                    text = currentMap.mapName,
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        tint = ImmortalGold,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    Text(
+                        text = nextLabel,
+                        color = ImmortalGold,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickCultivationChips(
+    khiVan: Long,
+    onOpenUpgrade: () -> Unit,
+    onOpenInventory: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpenUpgrade)
+                .testTag("open_upgrade_button"),
+            color = ObsidianPanel,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, ImmortalGold.copy(alpha = 0.6f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.TrendingUp,
+                    contentDescription = "Nâng chỉ số",
+                    tint = ImmortalGold,
+                    modifier = Modifier.size(15.dp),
+                )
+                Column {
+                    Text(
+                        text = "Nâng Cấp",
+                        color = TextPrimary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "KV: $khiVan",
+                        color = ImmortalGold,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpenInventory)
+                .testTag("open_bag_button"),
+            color = ObsidianPanel,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, SpiritCyan.copy(alpha = 0.6f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Inventory2,
+                    contentDescription = "Túi đồ",
+                    tint = SpiritCyan,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = "Túi Đồ",
+                    color = TextPrimary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleQuestTracker(
+    state: GameUiState,
+    onToggle: () -> Unit,
+) {
+    val quest = state.quest
+    Surface(
+        modifier = Modifier.widthIn(min = 150.dp, max = 250.dp),
+        color = ObsidianPanel,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.2.dp, ImmortalGold.copy(alpha = 0.65f)),
+    ) {
+        AnimatedContent(
+            targetState = quest.isMinimized,
+            label = "questCollapse",
+        ) { minimized ->
+            if (minimized) {
+                Row(
+                    modifier = Modifier
+                        .clickable(onClick = onToggle)
+                        .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                        .testTag("quest_tracker_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Assignment,
+                        contentDescription = "Nhiệm vụ",
+                        tint = ImmortalGold,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "NV: ${quest.title}",
+                        color = ImmortalGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    IconButton(
+                        onClick = onToggle,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = "Mở rộng nhiệm vụ",
+                            tint = TextPrimary,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Assignment,
+                                contentDescription = "Nhiệm vụ",
+                                tint = ImmortalGold,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Nhiệm Vụ: ${quest.title}",
+                                color = ImmortalGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggle,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("quest_tracker_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ExpandLess,
+                                contentDescription = "Thu nhỏ nhiệm vụ",
+                                tint = TextSecondary,
+                            )
+                        }
+                    }
+                    Text(
+                        text = quest.objectiveText,
+                        color = TextPrimary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MovementControlCluster(
+    accent: Color,
+    onMoveLeftChanged: (Boolean) -> Unit,
+    onMoveRightChanged: (Boolean) -> Unit,
+    onFlyHeldChanged: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HoldDirectionButton(
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            contentDesc = "Di chuyển sang trái",
+            accent = accent,
+            testTag = "move_left_button",
+            onHeldChange = onMoveLeftChanged,
+        )
+        HoldDirectionButton(
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDesc = "Di chuyển sang phải",
+            accent = accent,
+            testTag = "move_right_button",
+            onHeldChange = onMoveRightChanged,
+        )
+        HoldDirectionButton(
+            icon = Icons.Default.KeyboardArrowUp,
+            contentDesc = "Nhảy và Bay",
+            accent = ImmortalGold,
+            testTag = "jump_button",
+            onHeldChange = onFlyHeldChanged,
+        )
+    }
+}
+
+@Composable
+private fun HoldDirectionButton(
+    icon: ImageVector,
+    contentDesc: String,
+    accent: Color,
+    testTag: String,
+    onHeldChange: (Boolean) -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(if (pressed) accent.copy(alpha = 0.4f) else ObsidianPanel)
+            .border(1.8.dp, if (pressed) accent else accent.copy(alpha = 0.65f), CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    onHeldChange(true)
+                    waitForUpOrCancellation()
+                    pressed = false
+                    onHeldChange(false)
+                }
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDesc,
+            tint = TextPrimary,
+            modifier = Modifier.size(34.dp),
+        )
+    }
+}
+
+@Composable
+private fun LockedSkillSlotButton(
+    skill: SkillSlotInfo,
+    index: Int,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .size(width = 52.dp, height = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag("locked_skill_$index"),
+        color = Color(0xCC0A1322),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, TextMuted.copy(alpha = 0.45f)),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(3.dp),
+        ) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.06f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Kỹ năng chưa mở",
+                        tint = ImmortalGold.copy(alpha = 0.85f),
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Text(
+                    text = skill.name,
+                    color = TextSecondary,
+                    fontSize = 8.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Chưa mở",
+                    color = TextMuted,
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Skill1ActionButton(
+    skill: SkillSlotInfo,
+    cooldownMs: Long,
+    maxCooldownMs: Long,
+    onClick: () -> Unit,
+) {
+    val isCoolingDown = cooldownMs > 0L
+    val cooldownFraction = if (maxCooldownMs > 0L) {
+        (cooldownMs.toFloat() / maxCooldownMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val secLeft = kotlin.math.ceil(cooldownMs / 1000.0).toInt().coerceAtLeast(1)
+
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag("skill_1_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.icon_skill_1_gold),
+            contentDescription = "Skill 1: ${skill.name}",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (isCoolingDown) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color(0xAA040812)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(cooldownFraction)
+                        .align(Alignment.BottomCenter)
+                        .background(Color(0x7716A34A)),
+                )
+            }
+            Text(
+                text = "${secLeft}s",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xCC064E3B))
+                    .border(0.8.dp, Color(0xFF4ADE80), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = "${skill.damagePercent}%",
+                    color = Color(0xFF86EFAC),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttackActionButton(
+    onAttack: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(76.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onAttack)
+            .testTag("attack_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.icon_attack_round),
+            contentDescription = "Đánh thường",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Remix Tiên Kiếm Ký",
+  "description": "Game 2D tu tiên kiếm hiệp màn hình ngang kiểu Ngọc Rồng Online với hai môn phái Kiếm Tu và Ma Tu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
