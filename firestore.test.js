@@ -20,6 +20,7 @@ function validCharacterPayload(uid, overrides = {}) {
     userId: uid,
     name: "Lam Ngọc Kiếm Tôn",
     cultivatorClass: "KIEM_TU",
+    gender: "NAM",
     currentMap: "TIEN_GIA",
     level: 1,
     exp: 0,

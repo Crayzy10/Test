@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.game.audio.GameSoundEngine
 import com.example.game.audio.SoundEffect
 import com.example.game.data.GameSaveRepository
+import com.example.game.model.CharacterGender
 import com.example.game.model.CultivatorClass
 import com.example.game.model.EnemyProjectile
 import com.example.game.model.EquipSlot
@@ -189,6 +190,7 @@ class GameViewModel(
                     _uiState.value = GameUiState(
                         hasSelectedClass = true,
                         selectedDraftClass = loaded.player.cultivatorClass,
+                        selectedDraftGender = loaded.player.gender,
                         draftCharacterName = loaded.player.name,
                         currentMap = loaded.currentMap,
                         player = loaded.player,
@@ -345,6 +347,12 @@ class GameViewModel(
         _uiState.update { it.copy(selectedDraftClass = cultivatorClass) }
     }
 
+    fun setDraftGender(gender: CharacterGender) {
+        if (_uiState.value.hasSelectedClass) return
+        soundEngine.play(SoundEffect.UI_CLICK)
+        _uiState.update { it.copy(selectedDraftGender = gender) }
+    }
+
     fun setDraftName(name: String) {
         if (_uiState.value.hasSelectedClass) return
         val sanitized = name.take(18)
@@ -395,6 +403,7 @@ class GameViewModel(
         val initialPlayer = PlayerState(
             name = chosenName,
             cultivatorClass = cultivatorClass,
+            gender = _uiState.value.selectedDraftGender,
             currentHp = 500,
             currentKi = 500,
             baseMaxHp = 500,

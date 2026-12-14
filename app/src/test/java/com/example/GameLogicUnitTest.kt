@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.game.GameViewModel
+import com.example.game.model.CharacterGender
 import com.example.game.model.CultivatorClass
 import com.example.game.model.EquipSlot
 import com.example.game.model.GameItem
@@ -364,13 +365,17 @@ class GameLogicUnitTest {
     fun classSelectionIsLockedAfterConfirmation() {
         val vm = GameViewModel()
         vm.setDraftName("Kiếm Khách")
+        vm.setDraftGender(CharacterGender.NU)
         vm.confirmClassAndStart(CultivatorClass.KIEM_TU)
         assertEquals(CultivatorClass.KIEM_TU, vm.uiState.value.player.cultivatorClass)
+        assertEquals(CharacterGender.NU, vm.uiState.value.player.gender)
 
-        // Attempting to change draft class or re-confirm MA_TU must be ignored
+        // Attempting to change draft class/gender or re-confirm MA_TU must be ignored
         vm.setDraftClass(CultivatorClass.MA_TU)
+        vm.setDraftGender(CharacterGender.NAM)
         vm.confirmClassAndStart(CultivatorClass.MA_TU, customName = "Đổi Tên")
         assertEquals(CultivatorClass.KIEM_TU, vm.uiState.value.player.cultivatorClass)
+        assertEquals(CharacterGender.NU, vm.uiState.value.player.gender)
         assertEquals("Kiếm Khách", vm.uiState.value.player.name)
         assertTrue(vm.uiState.value.bannerMessage?.contains("cố định") == true)
     }

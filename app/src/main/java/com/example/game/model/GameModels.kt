@@ -22,6 +22,11 @@ enum class CultivatorClass(
     ),
 }
 
+enum class CharacterGender(val displayName: String) {
+    NAM("Nam"),
+    NU("Nữ"),
+}
+
 enum class GameMapId(
     val mapName: String,
     val subtitle: String,
@@ -210,6 +215,7 @@ enum class PlayerActionState {
 data class PlayerState(
     val name: String = "Lam Ngọc Tiên Tử",
     val cultivatorClass: CultivatorClass = CultivatorClass.KIEM_TU,
+    val gender: CharacterGender = CharacterGender.NAM,
     val level: Int = 1,
     val exp: Int = 0,
     val expToNext: Int = 100,
@@ -412,6 +418,7 @@ data class WorldRenderState(
 data class GameUiState(
     val hasSelectedClass: Boolean = false,
     val selectedDraftClass: CultivatorClass = CultivatorClass.KIEM_TU,
+    val selectedDraftGender: CharacterGender = CharacterGender.NAM,
     val draftCharacterName: String = "Lam Ngọc",
     val currentMap: GameMapId = GameMapId.TIEN_GIA,
     val player: PlayerState = PlayerState(),

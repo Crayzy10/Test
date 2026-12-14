@@ -2,6 +2,7 @@ package com.example.game.data
 
 import android.content.Context
 import com.example.R
+import com.example.game.model.CharacterGender
 import com.example.game.model.CultivatorClass
 import com.example.game.model.EquipSlot
 import com.example.game.model.GameItem
@@ -140,6 +141,7 @@ class GameSaveRepository(
         val mutable = buildUpdatePayload(state).toMutableMap()
         mutable["userId"] = uid
         mutable["cultivatorClass"] = state.player.cultivatorClass.name
+        mutable["gender"] = state.player.gender.name
         mutable["createdAt"] = FieldValue.serverTimestamp()
         return mutable
     }
@@ -227,6 +229,10 @@ class GameSaveRepository(
         val cultivatorClass = enumValues<CultivatorClass>().firstOrNull { it.name == rawClass }
             ?: CultivatorClass.KIEM_TU
 
+        val rawGender = data["gender"] as? String
+        val gender = enumValues<CharacterGender>().firstOrNull { it.name == rawGender }
+            ?: CharacterGender.NAM
+
         val rawMap = data["currentMap"] as? String
         val currentMap = enumValues<GameMapId>().firstOrNull { it.name == rawMap }
             ?: GameMapId.TIEN_GIA
@@ -268,6 +274,7 @@ class GameSaveRepository(
         val player = PlayerState(
             name = (data["name"] as? String)?.takeIf { it.isNotBlank() } ?: "Lam Ngọc",
             cultivatorClass = cultivatorClass,
+            gender = gender,
             level = ((data["level"] as? Number)?.toInt() ?: 1).coerceAtLeast(1),
             exp = ((data["exp"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             expToNext = ((data["expToNext"] as? Number)?.toInt() ?: 100).coerceAtLeast(1),

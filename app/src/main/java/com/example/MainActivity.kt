@@ -172,10 +172,13 @@ fun TienKiemKyApp(
             selectedClass = uiState.selectedDraftClass,
             onSelectClass = gameViewModel::setDraftClass,
             onStartGame = { chosen -> gameViewModel.confirmClassAndStart(chosen) },
+            selectedGender = uiState.selectedDraftGender,
+            onSelectGender = gameViewModel::setDraftGender,
             characterName = uiState.draftCharacterName,
             onNameChange = gameViewModel::setDraftName,
             soundEnabled = uiState.soundEnabled,
             onToggleSound = gameViewModel::toggleSound,
+            onClose = onSignOut,
         )
     } else {
         BackHandler(enabled = uiState.showProfileModal || uiState.npcDialog != null) {

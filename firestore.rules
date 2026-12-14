@@ -31,6 +31,10 @@ service cloud.firestore {
       return c in ['KIEM_TU', 'MA_TU'];
     }
 
+    function isValidGender(g) {
+      return g in ['NAM', 'NU'];
+    }
+
     function isValidMap(m) {
       return m in ['TIEN_GIA', 'NUI_PHONG_CHAU', 'QUY_VUC'];
     }
@@ -55,6 +59,7 @@ service cloud.firestore {
              data.name.size() >= 1 &&
              data.name.size() <= 30 &&
              isValidClass(data.cultivatorClass) &&
+             (!('gender' in data) || isValidGender(data.gender)) &&
              isValidMap(data.currentMap) &&
              data.level is int && data.level >= 1 && data.level <= 100000 &&
              data.exp is int && data.exp >= 0 &&
@@ -95,7 +100,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(characterId) &&
                        incoming().keys().hasAll([
-                         'userId', 'name', 'cultivatorClass', 'currentMap',
+                         'userId', 'name', 'cultivatorClass', 'gender', 'currentMap',
                          'level', 'exp', 'expToNext', 'linhThach', 'sucManh', 'khiVan',
                          'hpUpgrades', 'kiUpgrades', 'atkUpgrades', 'defUpgrades', 'critUpgrades',
                          'baseMaxHp', 'baseMaxKi', 'baseAtk', 'baseCritPercent', 'baseDef',
@@ -105,7 +110,7 @@ service cloud.firestore {
                          'equippedItems', 'bagItems', 'skills', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'name', 'cultivatorClass', 'currentMap',
+                         'userId', 'name', 'cultivatorClass', 'gender', 'currentMap',
                          'level', 'exp', 'expToNext', 'linhThach', 'sucManh', 'khiVan',
                          'hpUpgrades', 'kiUpgrades', 'atkUpgrades', 'defUpgrades', 'critUpgrades',
                          'baseMaxHp', 'baseMaxKi', 'baseAtk', 'baseCritPercent', 'baseDef',
@@ -120,13 +125,14 @@ service cloud.firestore {
                        incoming().updatedAt <= request.time &&
                        isValidCharacterSave(incoming(), userId);
 
-      // cultivatorClass, userId, and createdAt are permanently immutable once chosen!
+      // cultivatorClass, gender, userId, and createdAt are permanently immutable once chosen!
       allow update: if isOwner(userId) &&
                        isValidId(characterId) &&
                        isValidCharacterSave(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().cultivatorClass == existing().cultivatorClass &&
+                       (!('gender' in existing()) || incoming().gender == existing().gender) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly([

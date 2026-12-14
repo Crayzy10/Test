@@ -12,6 +12,11 @@
           "enum": ["KIEM_TU", "MA_TU"],
           "description": "Chosen sect class, permanently locked after character creation."
         },
+        "gender": {
+          "type": "string",
+          "enum": ["NAM", "NU"],
+          "description": "Character gender selected at creation (Nam or Nữ)."
+        },
         "currentMap": {
           "type": "string",
           "enum": ["TIEN_GIA", "NUI_PHONG_CHAU", "QUY_VUC"],

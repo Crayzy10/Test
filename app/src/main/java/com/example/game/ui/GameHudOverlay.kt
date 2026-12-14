@@ -2,16 +2,19 @@ package com.example.game.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -32,14 +36,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalPharmacy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Map
@@ -55,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,17 +64,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import com.example.R
 import com.example.game.model.CultivatorClass
 import com.example.game.model.GameMapId
@@ -859,68 +868,198 @@ private fun MovementControlCluster(
     onMoveRightChanged: (Boolean) -> Unit,
     onFlyHeldChanged: (Boolean) -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        HoldDirectionButton(
-            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-            contentDesc = "Di chuyển sang trái",
-            accent = accent,
-            testTag = "move_left_button",
-            onHeldChange = onMoveLeftChanged,
-        )
-        HoldDirectionButton(
-            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDesc = "Di chuyển sang phải",
-            accent = accent,
-            testTag = "move_right_button",
-            onHeldChange = onMoveRightChanged,
-        )
-        HoldDirectionButton(
-            icon = Icons.Default.KeyboardArrowUp,
-            contentDesc = "Nhảy và Bay",
-            accent = ImmortalGold,
-            testTag = "jump_button",
-            onHeldChange = onFlyHeldChanged,
-        )
-    }
-}
+    val wheelSizeDp = 136.dp
+    val orbSizeDp = 68.dp
+    val density = LocalDensity.current
+    val maxThumbTravelPx = with(density) { 18.dp.toPx() }
 
-@Composable
-private fun HoldDirectionButton(
-    icon: ImageVector,
-    contentDesc: String,
-    accent: Color,
-    testTag: String,
-    onHeldChange: (Boolean) -> Unit,
-) {
-    var pressed by remember { mutableStateOf(false) }
+    var activeLeft by remember { mutableStateOf(false) }
+    var activeRight by remember { mutableStateOf(false) }
+    var activeUp by remember { mutableStateOf(false) }
+    var activeDown by remember { mutableStateOf(false) }
+    var targetThumbOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val animatedThumbOffset by animateOffsetAsState(
+        targetValue = targetThumbOffset,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh,
+        ),
+        label = "dpadOrbOffset",
+    )
+
+    fun updateControls(left: Boolean, right: Boolean, up: Boolean, down: Boolean, thumb: Offset) {
+        if (left != activeLeft) {
+            activeLeft = left
+            onMoveLeftChanged(left)
+        }
+        if (right != activeRight) {
+            activeRight = right
+            onMoveRightChanged(right)
+        }
+        if (up != activeUp) {
+            activeUp = up
+            onFlyHeldChanged(up)
+        }
+        activeDown = down
+        targetThumbOffset = thumb
+    }
+
+    fun releaseAll() {
+        updateControls(left = false, right = false, up = false, down = false, thumb = Offset.Zero)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            releaseAll()
+        }
+    }
 
     Box(
         modifier = Modifier
-            .size(56.dp)
+            .size(wheelSizeDp)
             .clip(CircleShape)
-            .background(if (pressed) accent.copy(alpha = 0.4f) else ObsidianPanel)
-            .border(1.8.dp, if (pressed) accent else accent.copy(alpha = 0.65f), CircleShape)
-            .pointerInput(Unit) {
+            .pointerInput(maxThumbTravelPx) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    pressed = true
-                    onHeldChange(true)
-                    waitForUpOrCancellation()
-                    pressed = false
-                    onHeldChange(false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val radius = (minOf(size.width, size.height) / 2f).coerceAtLeast(1f)
+
+                    fun applyPosition(pos: Offset) {
+                        val dx = pos.x - cx
+                        val dy = pos.y - cy
+                        val nx = (dx / radius).coerceIn(-1f, 1f)
+                        val ny = (dy / radius).coerceIn(-1f, 1f)
+                        val dist = hypot(dx, dy)
+                        val clamped = if (dist > maxThumbTravelPx && dist > 0f) {
+                            Offset(dx / dist * maxThumbTravelPx, dy / dist * maxThumbTravelPx)
+                        } else {
+                            Offset(dx, dy)
+                        }
+
+                        val left = nx < -0.22f
+                        val right = nx > 0.22f
+                        val up = ny < -0.24f
+                        val downDir = ny > 0.28f
+                        updateControls(left = left, right = right, up = up, down = downDir, thumb = clamped)
+                    }
+
+                    applyPosition(down.position)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val tracked = event.changes.firstOrNull { it.id == down.id }
+                            if (tracked == null || !tracked.pressed) {
+                                break
+                            }
+                            applyPosition(tracked.position)
+                            tracked.consume()
+                        }
+                    } finally {
+                        releaseAll()
+                    }
                 }
             }
-            .testTag(testTag),
+            .testTag("movement_dpad_circle"),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDesc,
-            tint = TextPrimary,
-            modifier = Modifier.size(34.dp),
+        // Active directional glow feedback beneath the bronze ring
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val glowColor = accent.copy(alpha = 0.55f)
+            val flyGlowColor = ImmortalGold.copy(alpha = 0.65f)
+            if (activeLeft) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowColor, Color.Transparent),
+                        center = Offset(c.x - r * 0.80f, c.y),
+                        radius = r * 0.34f,
+                    ),
+                    radius = r * 0.34f,
+                    center = Offset(c.x - r * 0.80f, c.y),
+                )
+            }
+            if (activeRight) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowColor, Color.Transparent),
+                        center = Offset(c.x + r * 0.80f, c.y),
+                        radius = r * 0.34f,
+                    ),
+                    radius = r * 0.34f,
+                    center = Offset(c.x + r * 0.80f, c.y),
+                )
+            }
+            if (activeUp) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(flyGlowColor, Color.Transparent),
+                        center = Offset(c.x, c.y - r * 0.80f),
+                        radius = r * 0.34f,
+                    ),
+                    radius = r * 0.34f,
+                    center = Offset(c.x, c.y - r * 0.80f),
+                )
+            }
+            if (activeDown) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(SpiritCyan.copy(alpha = 0.45f), Color.Transparent),
+                        center = Offset(c.x, c.y + r * 0.80f),
+                        radius = r * 0.32f,
+                    ),
+                    radius = r * 0.32f,
+                    center = Offset(c.x, c.y + r * 0.80f),
+                )
+            }
+        }
+
+        // Outer Bronze/Gold Cloud Ring with 4 Cyan Crystal Directional Triangles
+        Image(
+            painter = painterResource(id = R.drawable.dpad_outer_ring),
+            contentDescription = "Bàn di chuyển Âm Dương",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Movable Center Yin-Yang Orb
+        Image(
+            painter = painterResource(id = R.drawable.dpad_center_orb),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(orbSizeDp)
+                .offset {
+                    IntOffset(
+                        animatedThumbOffset.x.roundToInt(),
+                        animatedThumbOffset.y.roundToInt(),
+                    )
+                },
+        )
+
+        // Non-consuming semantic & testTag quadrant anchors for Left / Right / Jump-Fly
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(48.dp)
+                .semantics { contentDescription = "Di chuyển sang trái" }
+                .testTag("move_left_button"),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .size(48.dp)
+                .semantics { contentDescription = "Di chuyển sang phải" }
+                .testTag("move_right_button"),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .size(48.dp)
+                .semantics { contentDescription = "Nhảy và Bay" }
+                .testTag("jump_button"),
         )
     }
 }

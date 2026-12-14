@@ -180,7 +180,7 @@ fun CharacterProfileModal(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = "${player.name} · ${player.cultivatorClass.displayName}",
+                                    text = "${player.name} · ${player.cultivatorClass.displayName} (${player.gender.displayName})",
                                     color = ImmortalGold,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
