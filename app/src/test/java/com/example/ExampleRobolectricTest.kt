@@ -90,7 +90,7 @@ class ExampleRobolectricTest {
 
         // Open Profile Modal and verify all 5 base stats, Sức Mạnh & equipment slots
         composeTestRule.onNodeWithTag("open_profile_button").performClick()
-        pumpUi()
+        pumpUi(20)
         composeTestRule.onNodeWithTag("profile_modal").assertIsDisplayed()
         composeTestRule.onNodeWithText("CHỈ SỐ NHÂN VẬT").assertIsDisplayed()
         composeTestRule.onAllNodesWithText("500 / 500").assertCountEquals(2)
@@ -113,8 +113,21 @@ class ExampleRobolectricTest {
         pumpUi()
         composeTestRule.onNodeWithText("TÚI ĐỒ & VẬT PHẨM", substring = true).assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("close_profile_button").performClick()
+        // Switch to Kỹ Năng (Học Skill) tab
+        composeTestRule.onNodeWithTag("tab_skills").performClick()
         pumpUi()
+        composeTestRule.onNodeWithText("Bí Kíp Môn Phái", substring = true).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("close_profile_button").performClick()
+        pumpUi(20)
+
+        // Sound toggle & collapsible top bar toggle
+        composeTestRule.onNodeWithTag("hud_sound_toggle").assertIsDisplayed().performClick()
+        pumpUi()
+        composeTestRule.onNodeWithTag("hud_menu_toggle").assertIsDisplayed().performClick()
+        pumpUi(10)
+        composeTestRule.onNodeWithTag("hud_menu_toggle").performClick()
+        pumpUi(10)
 
         // Switch map: Tiên Gia -> Núi Phong Châu -> Quỷ Vực
         composeTestRule.onNodeWithTag("map_switch_button").performClick()

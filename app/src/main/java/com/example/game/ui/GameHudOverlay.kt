@@ -90,12 +90,22 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.School
+
 @Composable
 fun GameHudOverlay(
     state: GameUiState,
     onOpenProfile: () -> Unit,
     onOpenUpgrade: () -> Unit,
     onOpenInventory: () -> Unit,
+    onOpenSkills: () -> Unit = {},
     onToggleQuest: () -> Unit,
     onSwitchMap: (GameMapId) -> Unit,
     onMoveLeftChanged: (Boolean) -> Unit,
@@ -103,21 +113,25 @@ fun GameHudOverlay(
     onFlyHeldChanged: (Boolean) -> Unit,
     onAttack: () -> Unit,
     onUseSkill1: () -> Unit,
+    onUseSkillSlot: (Int) -> Unit = { idx -> if (idx == 0) onUseSkill1() },
     onLockedSkillClick: (SkillSlotInfo) -> Unit,
     onInteract: () -> Unit,
     onUsePotion: () -> Unit,
+    onToggleSound: () -> Unit = {},
+    onToggleMusic: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val classAccent = if (state.player.cultivatorClass == CultivatorClass.KIEM_TU) SpiritCyan else DemonViolet
     val potionCount = state.player.bagItems.firstOrNull { it.isConsumable }?.quantity ?: 0
+    var topBarCompact by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        // TOP BAR: Profile Pill + Map Switcher + Quick Upgrade/Bag + Collapsible Quest Tracker
+        // TOP BAR: Profile Pill + Collapsible Quick Menu (Map / Upgrade / Bag / Skills / Audio) + Quest Tracker
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -127,7 +141,7 @@ fun GameHudOverlay(
         ) {
             Row(
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PlayerProfileHudCard(
                     state = state,
@@ -135,23 +149,78 @@ fun GameHudOverlay(
                     onClick = onOpenProfile,
                 )
 
-                MapChipButton(
-                    currentMap = state.currentMap,
-                    onQuickTeleport = {
-                        val next = when (state.currentMap) {
-                            GameMapId.TIEN_GIA -> GameMapId.NUI_PHONG_CHAU
-                            GameMapId.NUI_PHONG_CHAU -> GameMapId.QUY_VUC
-                            GameMapId.QUY_VUC -> GameMapId.TIEN_GIA
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        // Compact toggle to collapse/expand top quick menu buttons ("có thể đóng mở để gọn")
+                        Surface(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { topBarCompact = !topBarCompact }
+                                .testTag("hud_menu_toggle"),
+                            color = ObsidianPanel,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, ImmortalGold.copy(alpha = 0.65f)),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (topBarCompact) Icons.Default.Menu else Icons.AutoMirrored.Filled.MenuOpen,
+                                    contentDescription = if (topBarCompact) "Mở thanh chức năng" else "Thu gọn thanh chức năng",
+                                    tint = ImmortalGold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
-                        onSwitchMap(next)
-                    },
-                )
 
-                QuickCultivationChips(
-                    khiVan = state.player.khiVan,
-                    onOpenUpgrade = onOpenUpgrade,
-                    onOpenInventory = onOpenInventory,
-                )
+                        AnimatedVisibility(visible = !topBarCompact) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                MapChipButton(
+                                    currentMap = state.currentMap,
+                                    onQuickTeleport = {
+                                        val next = when (state.currentMap) {
+                                            GameMapId.TIEN_GIA -> GameMapId.NUI_PHONG_CHAU
+                                            GameMapId.NUI_PHONG_CHAU -> GameMapId.QUY_VUC
+                                            GameMapId.QUY_VUC -> GameMapId.TIEN_GIA
+                                        }
+                                        onSwitchMap(next)
+                                    },
+                                )
+
+                                HudAudioChip(
+                                    active = state.soundEnabled,
+                                    icon = if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                    contentDesc = if (state.soundEnabled) "Tắt hiệu ứng âm thanh" else "Bật hiệu ứng âm thanh",
+                                    testTag = "hud_sound_toggle",
+                                    onClick = onToggleSound,
+                                )
+                                HudAudioChip(
+                                    active = state.musicEnabled,
+                                    icon = if (state.musicEnabled) Icons.Default.MusicNote else Icons.Default.MusicOff,
+                                    contentDesc = if (state.musicEnabled) "Tắt nhạc nền" else "Bật nhạc nền",
+                                    testTag = "hud_music_toggle",
+                                    onClick = onToggleMusic,
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = !topBarCompact) {
+                        QuickCultivationChips(
+                            khiVan = state.player.khiVan,
+                            onOpenUpgrade = onOpenUpgrade,
+                            onOpenInventory = onOpenInventory,
+                            onOpenSkills = onOpenSkills,
+                        )
+                    }
+                }
             }
 
             // Top-Right: Collapsible Quest Tracker
@@ -283,7 +352,7 @@ fun GameHudOverlay(
                     }
                 }
 
-                // Skill Slots (Skill 1 unlocked + 3 Locked slots) + Main Round Attack Button
+                // Skill Slots (Skill 1 + learnable Skills 2-4) + Main Round Attack Button
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -292,9 +361,18 @@ fun GameHudOverlay(
                         if (!skill.isLocked && idx == 0) {
                             Skill1ActionButton(
                                 skill = skill,
-                                cooldownMs = state.skill1CooldownMs,
-                                maxCooldownMs = state.skill1MaxCooldownMs,
-                                onClick = onUseSkill1,
+                                cooldownMs = state.skillCooldownsMs.getOrElse(0) { state.skill1CooldownMs },
+                                maxCooldownMs = state.skillMaxCooldownsMs.getOrElse(0) { state.skill1MaxCooldownMs },
+                                onClick = { onUseSkillSlot(0) },
+                            )
+                        } else if (!skill.isLocked) {
+                            UnlockedExtraSkillButton(
+                                skill = skill,
+                                index = idx,
+                                accent = classAccent,
+                                cooldownMs = state.skillCooldownsMs.getOrElse(idx) { 0L },
+                                maxCooldownMs = state.skillMaxCooldownsMs.getOrElse(idx) { 12_000L },
+                                onClick = { onUseSkillSlot(idx) },
                             )
                         } else {
                             LockedSkillSlotButton(
@@ -337,9 +415,9 @@ private fun PlayerProfileHudCard(
         border = BorderStroke(1.4.dp, accent.copy(alpha = 0.75f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box {
                 Image(
@@ -347,29 +425,29 @@ private fun PlayerProfileHudCard(
                     contentDescription = "Hồ sơ nhân vật",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
-                        .border(2.dp, ImmortalGold, CircleShape),
+                        .border(1.8.dp, ImmortalGold, CircleShape),
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .clip(RoundedCornerShape(6.dp))
                         .background(accent)
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                        .padding(horizontal = 3.dp, vertical = 1.dp),
                 ) {
                     Text(
                         text = "C.${player.level}",
                         color = ObsidianBg,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
             }
 
             Column(
-                modifier = Modifier.width(148.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.width(132.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -489,47 +567,49 @@ private fun MapChipButton(
     }
     Surface(
         modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
+            .height(34.dp)
+            .clip(RoundedCornerShape(9.dp))
             .clickable(onClick = onQuickTeleport)
             .testTag("map_switch_button"),
         color = ObsidianPanel,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(9.dp),
         border = BorderStroke(1.dp, mapAccent.copy(alpha = 0.65f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = Icons.Default.Map,
                 contentDescription = "Bản đồ",
                 tint = mapAccent,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
             )
             Column {
                 Text(
                     text = currentMap.mapName,
                     color = TextPrimary,
-                    fontSize = 11.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
+                    lineHeight = 11.sp,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,
                         contentDescription = null,
                         tint = ImmortalGold,
-                        modifier = Modifier.size(11.dp),
+                        modifier = Modifier.size(9.dp),
                     )
                     Text(
                         text = nextLabel,
                         color = ImmortalGold,
-                        fontSize = 9.5.sp,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.SemiBold,
+                        lineHeight = 10.sp,
                     )
                 }
             }
@@ -542,74 +622,129 @@ private fun QuickCultivationChips(
     khiVan: Long,
     onOpenUpgrade: () -> Unit,
     onOpenInventory: () -> Unit,
+    onOpenSkills: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(12.dp))
+                .height(30.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onOpenUpgrade)
                 .testTag("open_upgrade_button"),
             color = ObsidianPanel,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(8.dp),
             border = BorderStroke(1.dp, ImmortalGold.copy(alpha = 0.6f)),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Default.TrendingUp,
+                    imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                     contentDescription = "Nâng chỉ số",
                     tint = ImmortalGold,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(12.dp),
                 )
-                Column {
-                    Text(
-                        text = "Nâng Cấp",
-                        color = TextPrimary,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "KV: $khiVan",
-                        color = ImmortalGold,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                Text(
+                    text = "Nâng Cấp",
+                    color = TextPrimary,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
 
         Surface(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(12.dp))
+                .height(30.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onOpenInventory)
                 .testTag("open_bag_button"),
             color = ObsidianPanel,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(8.dp),
             border = BorderStroke(1.dp, SpiritCyan.copy(alpha = 0.6f)),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Inventory2,
                     contentDescription = "Túi đồ",
                     tint = SpiritCyan,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(12.dp),
                 )
                 Text(
                     text = "Túi Đồ",
                     color = TextPrimary,
-                    fontSize = 10.5.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
+        }
+
+        Surface(
+            modifier = Modifier
+                .height(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenSkills)
+                .testTag("open_skills_button"),
+            color = ObsidianPanel,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, Color(0xFF4ADE80).copy(alpha = 0.65f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.School,
+                    contentDescription = "Học kỹ năng",
+                    tint = Color(0xFF4ADE80),
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = "Kỹ Năng",
+                    color = TextPrimary,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudAudioChip(
+    active: Boolean,
+    icon: ImageVector,
+    contentDesc: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        color = ObsidianPanel,
+        shape = RoundedCornerShape(9.dp),
+        border = BorderStroke(
+            1.dp,
+            if (active) ImmortalGold.copy(alpha = 0.65f) else TextMuted.copy(alpha = 0.35f),
+        ),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDesc,
+                tint = if (active) ImmortalGold else TextMuted,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
@@ -621,7 +756,7 @@ private fun CollapsibleQuestTracker(
 ) {
     val quest = state.quest
     Surface(
-        modifier = Modifier.widthIn(min = 150.dp, max = 250.dp),
+        modifier = Modifier.widthIn(min = 148.dp, max = 225.dp),
         color = ObsidianPanel,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.2.dp, ImmortalGold.copy(alpha = 0.65f)),
@@ -915,6 +1050,81 @@ private fun Skill1ActionButton(
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun UnlockedExtraSkillButton(
+    skill: SkillSlotInfo,
+    index: Int,
+    accent: Color,
+    cooldownMs: Long,
+    maxCooldownMs: Long,
+    onClick: () -> Unit,
+) {
+    val isCoolingDown = cooldownMs > 0L
+    val cooldownFraction = if (maxCooldownMs > 0L) (cooldownMs.toFloat() / maxCooldownMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val secLeft = kotlin.math.ceil(cooldownMs / 1000.0).toInt().coerceAtLeast(1)
+    val slotColor = if (skill.isShieldBuff) Color(0xFF34D399) else accent
+
+    Box(
+        modifier = Modifier
+            .size(width = 54.dp, height = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ObsidianPanel)
+            .border(1.6.dp, slotColor, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag("unlocked_skill_$index"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(3.dp),
+        ) {
+            Icon(
+                imageVector = if (skill.isShieldBuff) Icons.Default.Shield else Icons.Default.FlashOn,
+                contentDescription = skill.name,
+                tint = slotColor,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = skill.name,
+                color = TextPrimary,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (skill.isShieldBuff) "Giáp+" else "${skill.damagePercent}%",
+                color = ImmortalGold,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+
+        if (isCoolingDown) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xBB040812)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(cooldownFraction)
+                        .align(Alignment.BottomCenter)
+                        .background(slotColor.copy(alpha = 0.35f)),
+                )
+            }
+            Text(
+                text = "${secLeft}s",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
         }
     }
 }

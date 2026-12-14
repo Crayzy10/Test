@@ -3,6 +3,8 @@ package com.example.game
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
+import com.example.game.audio.GameSoundEngine
+import com.example.game.audio.SoundEffect
 import com.example.game.model.CultivatorClass
 import com.example.game.model.EnemyProjectile
 import com.example.game.model.EquipSlot
@@ -87,8 +89,42 @@ class GameViewModel : ViewModel() {
     private var simParticles: MutableList<ParticleEffect> = mutableListOf()
     private var simFloatingTexts: MutableList<FloatingText> = mutableListOf()
     private var simSkill1CooldownMs: Long = 0L
+    private val simSkillCooldownsMs = longArrayOf(0L, 0L, 0L, 0L)
+    private val simSkillMaxCooldownsMs = longArrayOf(10_000L, 12_000L, 18_000L, 22_000L)
     private var simCameraX: Float = 0f
     private var simAnimTimeSec: Float = 0f
+
+    private val soundEngine = GameSoundEngine()
+
+    override fun onCleared() {
+        super.onCleared()
+        soundEngine.release()
+    }
+
+    fun onLifecyclePause() {
+        soundEngine.onPause()
+    }
+
+    fun onLifecycleResume() {
+        soundEngine.onResume()
+        if (_uiState.value.hasSelectedClass && _uiState.value.musicEnabled) {
+            soundEngine.startBgm()
+        }
+    }
+
+    fun toggleSound() {
+        val next = !_uiState.value.soundEnabled
+        soundEngine.sfxEnabled = next
+        _uiState.update { it.copy(soundEnabled = next) }
+        if (next) soundEngine.play(SoundEffect.UI_CLICK)
+    }
+
+    fun toggleMusic() {
+        val next = !_uiState.value.musicEnabled
+        soundEngine.bgmEnabled = next
+        _uiState.update { it.copy(musicEnabled = next) }
+        soundEngine.play(SoundEffect.UI_CLICK)
+    }
 
     fun updateViewportWidth(widthPx: Float) {
         if (widthPx > 100f) {
@@ -97,10 +133,22 @@ class GameViewModel : ViewModel() {
     }
 
     fun setDraftClass(cultivatorClass: CultivatorClass) {
+        soundEngine.play(SoundEffect.UI_CLICK)
         _uiState.update { it.copy(selectedDraftClass = cultivatorClass) }
     }
 
-    fun confirmClassAndStart(cultivatorClass: CultivatorClass) {
+    fun setDraftName(name: String) {
+        val sanitized = name.take(18)
+        _uiState.update { it.copy(draftCharacterName = sanitized) }
+    }
+
+    fun confirmClassAndStart(cultivatorClass: CultivatorClass, customName: String? = null) {
+        soundEngine.play(SoundEffect.REWARD)
+        if (_uiState.value.musicEnabled) {
+            soundEngine.startBgm()
+        }
+        val chosenName = (customName ?: _uiState.value.draftCharacterName).trim()
+            .ifEmpty { if (cultivatorClass == CultivatorClass.KIEM_TU) "Lam Ngọc Kiếm Tôn" else "Lam Ngọc Ma Tôn" }
         val starterWeapon = when (cultivatorClass) {
             CultivatorClass.KIEM_TU -> GameItem(
                 id = "starter_sword",
@@ -132,7 +180,7 @@ class GameViewModel : ViewModel() {
         )
 
         val initialPlayer = PlayerState(
-            name = if (cultivatorClass == CultivatorClass.KIEM_TU) "Lam Ngọc Kiếm Tôn" else "Lam Ngọc Ma Tôn",
+            name = chosenName,
             cultivatorClass = cultivatorClass,
             currentHp = 500,
             currentKi = 500,
@@ -160,21 +208,28 @@ class GameViewModel : ViewModel() {
         simParticles.clear()
         simFloatingTexts.clear()
         simSkill1CooldownMs = 0L
+        for (i in simSkillCooldownsMs.indices) simSkillCooldownsMs[i] = 0L
         simCameraX = 0f
         simAnimTimeSec = 0f
 
         val initialQuest = QuestState(stage = QuestStage.NOT_ACCEPTED_1)
+        val initialSkills = skillsForClass(cultivatorClass)
         _uiState.value = GameUiState(
             hasSelectedClass = true,
             selectedDraftClass = cultivatorClass,
+            draftCharacterName = chosenName,
             currentMap = GameMapId.TIEN_GIA,
             player = initialPlayer,
             quest = initialQuest,
             monsters = simMonsters,
-            lockedSkills = skillsForClass(cultivatorClass),
+            lockedSkills = initialSkills,
             skill1CooldownMs = 0L,
             skill1MaxCooldownMs = SKILL_1_COOLDOWN_MS,
-            bannerMessage = "Chào mừng đến Tiên Gia! Lại gần Sư Phụ nhận nhiệm vụ hoặc đánh quái luyện Sức Mạnh.",
+            skillCooldownsMs = simSkillCooldownsMs.toList(),
+            skillMaxCooldownsMs = simSkillMaxCooldownsMs.toList(),
+            soundEnabled = _uiState.value.soundEnabled,
+            musicEnabled = _uiState.value.musicEnabled,
+            bannerMessage = "Chào mừng $chosenName đến Tiên Gia! Gặp Sư Phụ nhận nhiệm vụ hoặc đánh quái luyện Sức Mạnh.",
         )
         _worldState.value = WorldRenderState(
             currentMap = GameMapId.TIEN_GIA,
@@ -197,10 +252,52 @@ class GameViewModel : ViewModel() {
                     isLocked = false,
                     damagePercent = 140,
                     cooldownSeconds = 10,
+                    level = 1,
+                    kiCost = 15,
+                    learnCostKhiVan = 120L,
+                    requiredSucManh = 0L,
+                    description = "Phóng kiếm khí Thanh Phong xuyên phá tối đa 3 mục tiêu.",
                 ),
-                SkillSlotInfo("k2", "Kiếm Ảnh", "Mở ở Luyện Khí Tầng 3 (30.000 SM)"),
-                SkillSlotInfo("k3", "Hộ Thể", "Mở ở Luyện Khí Tầng 6 (60.000 SM)"),
-                SkillSlotInfo("k4", "Vạn Kiếm", "Mở ở Luyện Khí Tầng 10 (100.000 SM)"),
+                SkillSlotInfo(
+                    id = "k2",
+                    name = "Kiếm Ảnh",
+                    unlockHint = "Cần 500 Sức Mạnh & 150 Khí Vận để học",
+                    isLocked = true,
+                    damagePercent = 185,
+                    cooldownSeconds = 12,
+                    level = 0,
+                    kiCost = 25,
+                    learnCostKhiVan = 150L,
+                    requiredSucManh = 500L,
+                    description = "Liên hoàn kiếm ảnh xung kích 185% Sức Đánh tầm trung.",
+                ),
+                SkillSlotInfo(
+                    id = "k3",
+                    name = "Hộ Thể",
+                    unlockHint = "Cần 2.000 Sức Mạnh & 400 Khí Vận để học",
+                    isLocked = true,
+                    damagePercent = 0,
+                    cooldownSeconds = 18,
+                    level = 0,
+                    kiCost = 30,
+                    learnCostKhiVan = 400L,
+                    requiredSucManh = 2_000L,
+                    description = "Kết ấn Hộ Thể tăng +20 Giáp trong 8s và hồi 80 Máu.",
+                    isShieldBuff = true,
+                ),
+                SkillSlotInfo(
+                    id = "k4",
+                    name = "Vạn Kiếm",
+                    unlockHint = "Cần 5.000 Sức Mạnh & 800 Khí Vận để học",
+                    isLocked = true,
+                    damagePercent = 260,
+                    cooldownSeconds = 22,
+                    level = 0,
+                    kiCost = 45,
+                    learnCostKhiVan = 800L,
+                    requiredSucManh = 5_000L,
+                    description = "Triệu hồi Vạn Kiếm Quy Tông gây 260% Sức Đánh diện rộng.",
+                ),
             )
             CultivatorClass.MA_TU -> listOf(
                 SkillSlotInfo(
@@ -210,10 +307,52 @@ class GameViewModel : ViewModel() {
                     isLocked = false,
                     damagePercent = 140,
                     cooldownSeconds = 10,
+                    level = 1,
+                    kiCost = 15,
+                    learnCostKhiVan = 120L,
+                    requiredSucManh = 0L,
+                    description = "Tung luồng linh khí Thanh Phong công phá tối đa 3 mục tiêu.",
                 ),
-                SkillSlotInfo("m2", "Huyết Trảo", "Mở ở Luyện Khí Tầng 3 (30.000 SM)"),
-                SkillSlotInfo("m3", "Ma Giáp", "Mở ở Luyện Khí Tầng 6 (60.000 SM)"),
-                SkillSlotInfo("m4", "Thiên Ma", "Mở ở Luyện Khí Tầng 10 (100.000 SM)"),
+                SkillSlotInfo(
+                    id = "m2",
+                    name = "Huyết Trảo",
+                    unlockHint = "Cần 500 Sức Mạnh & 150 Khí Vận để học",
+                    isLocked = true,
+                    damagePercent = 185,
+                    cooldownSeconds = 12,
+                    level = 0,
+                    kiCost = 25,
+                    learnCostKhiVan = 150L,
+                    requiredSucManh = 500L,
+                    description = "Phóng Ma Trảo tầm xa gây 185% Sức Đánh bạo phát.",
+                ),
+                SkillSlotInfo(
+                    id = "m3",
+                    name = "Ma Giáp",
+                    unlockHint = "Cần 2.000 Sức Mạnh & 400 Khí Vận để học",
+                    isLocked = true,
+                    damagePercent = 0,
+                    cooldownSeconds = 18,
+                    level = 0,
+                    kiCost = 30,
+                    learnCostKhiVan = 400L,
+                    requiredSucManh = 2_000L,
+                    description = "Kích hoạt Ma Giáp tăng +20 Giáp trong 8s và hồi 80 Máu.",
+                    isShieldBuff = true,
+                ),
+                SkillSlotInfo(
+                    id = "m4",
+                    name = "Thiên Ma",
+                    unlockHint = "Cần 5.000 Sức Mạnh & 800 Khí Vận để học",
+                    isLocked = true,
+                    damagePercent = 260,
+                    cooldownSeconds = 22,
+                    level = 0,
+                    kiCost = 45,
+                    learnCostKhiVan = 800L,
+                    requiredSucManh = 5_000L,
+                    description = "Thiên Ma Giáng Lâm bùng nổ 260% Sức Đánh diện rộng.",
+                ),
             )
         }
     }
@@ -266,6 +405,7 @@ class GameViewModel : ViewModel() {
         if (!state.hasSelectedClass || state.showProfileModal || state.npcDialog != null) return
         val p = world.player
         if (p.y <= 2f) {
+            soundEngine.play(SoundEffect.JUMP)
             val boosted = p.copy(
                 vy = JUMP_VELOCITY,
                 actionState = PlayerActionState.JUMPING,
@@ -285,6 +425,7 @@ class GameViewModel : ViewModel() {
         if (player.attackCooldownMs > 0L) return
 
         val isKiemTu = player.cultivatorClass == CultivatorClass.KIEM_TU
+        soundEngine.play(if (isKiemTu) SoundEffect.SWORD_SLASH else SoundEffect.MAGIC_BLAST)
         val kiCost = if (isKiemTu) 2 else 6
         val hasEnoughKi = player.currentKi >= kiCost
         val actualKi = if (hasEnoughKi) player.currentKi - kiCost else player.currentKi
@@ -391,12 +532,16 @@ class GameViewModel : ViewModel() {
             return
         }
 
+        val skill1 = state.lockedSkills.getOrNull(0)
+        val skillDamageMult = (skill1?.damagePercent ?: 140) / 100f
         val isCrit = Random.nextInt(100) < player.totalCritPercent
-        val base140 = (player.totalAtk * SKILL_1_DAMAGE_MULTIPLIER).roundToInt().coerceAtLeast(1)
+        val base140 = (player.totalAtk * skillDamageMult).roundToInt().coerceAtLeast(1)
         val finalDamage = (if (isCrit) base140 * 2 else base140).coerceAtLeast(1)
         val dir = if (player.facingRight) 1f else -1f
 
+        soundEngine.play(SoundEffect.SKILL_GREEN)
         simSkill1CooldownMs = SKILL_1_COOLDOWN_MS
+        simSkillCooldownsMs[0] = SKILL_1_COOLDOWN_MS
 
         simSlashes += SlashEffect(
             id = nextEffectId++,
@@ -429,6 +574,9 @@ class GameViewModel : ViewModel() {
             attackAnimTimerMs = 340L,
             attackCooldownMs = 300L,
         )
+        val updatedSkills = state.lockedSkills.mapIndexed { i, sk ->
+            if (i == 0) sk.copy(masteryPercent = (sk.masteryPercent + 10).coerceAtMost(100)) else sk
+        }
 
         _worldState.value = world.copy(
             player = updatedPlayer,
@@ -439,20 +587,220 @@ class GameViewModel : ViewModel() {
         _uiState.update {
             it.copy(
                 player = updatedPlayer,
+                lockedSkills = updatedSkills,
                 projectiles = simProjectiles.toList(),
                 slashEffects = simSlashes.toList(),
                 skill1CooldownMs = simSkill1CooldownMs,
+                skillCooldownsMs = simSkillCooldownsMs.toList(),
             )
         }
     }
 
+    fun useSkillSlot(slotIndex: Int) {
+        if (slotIndex == 0) {
+            useSkill1()
+            return
+        }
+        val state = _uiState.value
+        val world = _worldState.value
+        if (!state.hasSelectedClass || state.showProfileModal || state.npcDialog != null) return
+
+        val skill = state.lockedSkills.getOrNull(slotIndex) ?: return
+        if (skill.isLocked) {
+            onLockedSkillClicked(skill)
+            return
+        }
+        val cdMs = simSkillCooldownsMs.getOrElse(slotIndex) { 0L }
+        if (cdMs > 0L) {
+            val secLeft = ceil(cdMs / 1000.0).toInt().coerceAtLeast(1)
+            showBanner("${skill.name} đang hồi chiêu (${secLeft}s)!")
+            return
+        }
+        var player = world.player
+        if (player.currentKi < skill.kiCost) {
+            showBanner("Không đủ Linh Khí (cần ${skill.kiCost} KI)!")
+            return
+        }
+
+        val maxCd = skill.cooldownSeconds * 1000L
+        simSkillCooldownsMs[slotIndex] = maxCd
+        var quest = state.quest
+        val dir = if (player.facingRight) 1f else -1f
+
+        if (skill.isShieldBuff) {
+            soundEngine.play(SoundEffect.UPGRADE)
+            val healAmt = 80 + skill.level * 25
+            player = player.copy(
+                currentKi = (player.currentKi - skill.kiCost).coerceAtLeast(0),
+                currentHp = (player.currentHp + healAmt).coerceAtMost(player.maxHp),
+                shieldBuffMs = 8_000L + skill.level * 1_000L,
+                actionState = PlayerActionState.MEDITATE,
+                attackAnimTimerMs = 360L,
+            )
+            spawnQiBurst(player.x, player.y + 48f, count = 16, colorArgb = 0xFF34D399)
+            simFloatingTexts += FloatingText(
+                id = nextEffectId++,
+                x = player.x,
+                y = player.y + 115f,
+                text = "${skill.name}: +20 Giáp · +$healAmt Máu",
+                type = FloatingTextType.HEAL,
+            )
+        } else {
+            val isUlt = slotIndex == 3
+            soundEngine.play(if (isUlt) SoundEffect.SKILL_ULTIMATE else SoundEffect.SKILL_GREEN)
+            val isCrit = Random.nextInt(100) < player.totalCritPercent
+            val mult = skill.damagePercent / 100f
+            val baseDmg = (player.totalAtk * mult).roundToInt().coerceAtLeast(1)
+            val finalDmg = if (isCrit) baseDmg * 2 else baseDmg
+
+            simSlashes += SlashEffect(
+                id = nextEffectId++,
+                x = player.x + dir * 70f,
+                y = player.y + 56f,
+                facingRight = player.facingRight,
+                isSword = true,
+                isBossDemon = player.cultivatorClass == CultivatorClass.MA_TU,
+                isGreenSkill = player.cultivatorClass == CultivatorClass.KIEM_TU,
+                maxAgeMs = if (isUlt) 420L else 320L,
+            )
+
+            val hitRes = applyPlayerHitInRadius(
+                monsters = simMonsters,
+                currentMap = world.currentMap,
+                hitCenterX = if (isUlt) player.x + dir * 40f else player.x + dir * 100f,
+                hitRadius = if (isUlt) 280f else 175f,
+                damage = finalDmg,
+                isCrit = isCrit,
+                player = player.copy(
+                    currentKi = (player.currentKi - skill.kiCost).coerceAtLeast(0),
+                    actionState = PlayerActionState.ATTACK_SLASH,
+                    attackAnimTimerMs = 380L,
+                    attackCooldownMs = 300L,
+                ),
+                quest = quest,
+                dir = dir,
+                maxTargets = if (isUlt) 6 else 3,
+            )
+            simMonsters = hitRes.monsters
+            player = hitRes.player
+            quest = hitRes.quest
+
+            if (isUlt) {
+                simSkillBursts += SkillBurstEffect(
+                    id = nextEffectId++,
+                    x = player.x + dir * 90f,
+                    y = player.y + 54f,
+                    maxAgeMs = 420L,
+                )
+            } else {
+                simProjectiles += ProjectileEffect(
+                    id = nextEffectId++,
+                    x = player.x + dir * 68f,
+                    y = player.y + 58f,
+                    vx = dir * 920f,
+                    isSwordWave = player.cultivatorClass == CultivatorClass.KIEM_TU,
+                    isSkill1GreenWave = false,
+                    damage = (finalDmg * 0.6f).roundToInt().coerceAtLeast(1),
+                    isCrit = isCrit,
+                    lifeMs = 760L,
+                )
+            }
+            spawnQiBurst(
+                player.x + dir * 64f,
+                player.y + 56f,
+                count = if (isUlt) 22 else 14,
+                colorArgb = if (player.cultivatorClass == CultivatorClass.KIEM_TU) 0xFF38BDF8 else 0xFFC026D3,
+            )
+        }
+
+        val updatedSkills = state.lockedSkills.mapIndexed { i, sk ->
+            if (i == slotIndex) sk.copy(masteryPercent = (sk.masteryPercent + 12).coerceAtMost(100)) else sk
+        }
+
+        _worldState.value = world.copy(
+            player = player,
+            monsters = simMonsters,
+            projectiles = simProjectiles.toList(),
+            slashEffects = simSlashes.toList(),
+            skillBursts = simSkillBursts.toList(),
+            particles = simParticles.toList(),
+            floatingTexts = simFloatingTexts.toList(),
+            shieldActive = player.shieldBuffMs > 0L,
+        )
+        _uiState.update {
+            it.copy(
+                player = player,
+                quest = quest,
+                monsters = simMonsters,
+                lockedSkills = updatedSkills,
+                projectiles = simProjectiles.toList(),
+                slashEffects = simSlashes.toList(),
+                floatingTexts = simFloatingTexts.toList(),
+                skillCooldownsMs = simSkillCooldownsMs.toList(),
+            )
+        }
+    }
+
+    fun learnOrUpgradeSkill(skillId: String) {
+        val state = _uiState.value
+        val idx = state.lockedSkills.indexOfFirst { it.id == skillId }
+        if (idx < 0) return
+        val skill = state.lockedSkills[idx]
+        val player = _worldState.value.player
+
+        if (skill.level >= skill.maxLevel) {
+            showBanner("${skill.name} đã đạt cấp tối đa (${skill.maxLevel})!")
+            return
+        }
+        if (skill.isLocked && player.sucManh < skill.requiredSucManh) {
+            showBanner("Cần ${skill.requiredSucManh} Sức Mạnh để lĩnh ngộ ${skill.name}!")
+            return
+        }
+        val cost = if (skill.isLocked) skill.learnCostKhiVan else skill.learnCostKhiVan + skill.level * 100L
+        if (player.khiVan < cost) {
+            showBanner("Không đủ Khí Vận! Cần $cost Khí Vận để ${if (skill.isLocked) "học" else "nâng cấp"} ${skill.name}.")
+            return
+        }
+
+        soundEngine.play(SoundEffect.UPGRADE)
+        val nextLevel = if (skill.isLocked) 1 else skill.level + 1
+        val nextDmg = if (skill.isShieldBuff) 0 else skill.damagePercent + if (skill.isLocked) 0 else 15
+        val updatedSkill = skill.copy(
+            isLocked = false,
+            level = nextLevel,
+            damagePercent = nextDmg,
+            masteryPercent = 0,
+            unlockHint = if (skill.isShieldBuff) {
+                "Cấp $nextLevel · +20 Giáp & hồi ${80 + nextLevel * 25} Máu · Hồi ${skill.cooldownSeconds}s"
+            } else {
+                "Cấp $nextLevel · $nextDmg% Sức Đánh · Hồi ${skill.cooldownSeconds}s"
+            },
+        )
+        val updatedSkills = state.lockedSkills.toMutableList().apply { set(idx, updatedSkill) }
+        val updatedPlayer = player.copy(khiVan = player.khiVan - cost)
+
+        _worldState.value = _worldState.value.copy(player = updatedPlayer)
+        _uiState.update {
+            it.copy(
+                player = updatedPlayer,
+                lockedSkills = updatedSkills,
+            )
+        }
+        showBanner(
+            if (skill.isLocked) "Đã lĩnh ngộ tuyệt học ${skill.name}!"
+            else "Đã nâng ${skill.name} lên Cấp $nextLevel!",
+        )
+    }
+
     fun toggleQuestMinimized() {
+        soundEngine.play(SoundEffect.UI_CLICK)
         _uiState.update { state ->
             state.copy(quest = state.quest.copy(isMinimized = !state.quest.isMinimized))
         }
     }
 
     fun openProfile(initialTab: Int = 0) {
+        soundEngine.play(SoundEffect.UI_CLICK)
         moveLeftHeld = false
         moveRightHeld = false
         flyHeld = false
@@ -460,13 +808,14 @@ class GameViewModel : ViewModel() {
         _uiState.update {
             it.copy(
                 showProfileModal = true,
-                profileInitialTab = initialTab.coerceIn(0, 2),
+                profileInitialTab = initialTab.coerceIn(0, 3),
                 player = p,
             )
         }
     }
 
     fun closeProfile() {
+        soundEngine.play(SoundEffect.UI_CLICK)
         _uiState.update { it.copy(showProfileModal = false) }
     }
 
@@ -528,16 +877,19 @@ class GameViewModel : ViewModel() {
             }
         }
 
+        soundEngine.play(SoundEffect.UPGRADE)
         _worldState.value = _worldState.value.copy(player = updatedPlayer)
         _uiState.update { it.copy(player = updatedPlayer) }
         showBanner("Đã nâng ${statType.label} (+${statType.stepAmount * count})!")
     }
 
     fun onLockedSkillClicked(skill: SkillSlotInfo) {
+        soundEngine.play(SoundEffect.UI_CLICK)
         showBanner("Ô kỹ năng \"${skill.name}\" chưa mở · ${skill.unlockHint}")
     }
 
     fun switchMap(targetMap: GameMapId) {
+        soundEngine.play(SoundEffect.JUMP)
         moveLeftHeld = false
         moveRightHeld = false
         flyHeld = false
@@ -785,9 +1137,47 @@ class GameViewModel : ViewModel() {
                 currentKi = up.currentKi.coerceAtMost(up.maxKi),
             )
         }
+        soundEngine.play(SoundEffect.EQUIP)
         _worldState.value = _worldState.value.copy(player = updatedPlayer)
         _uiState.update { it.copy(player = updatedPlayer) }
         showBanner("Đã trang bị ${item.name}")
+    }
+
+    fun unequipSlot(slot: EquipSlot) {
+        val p = _worldState.value.player
+        val existing = p.equippedItems[slot] ?: return
+        val newEquipped = p.equippedItems.toMutableMap().apply { remove(slot) }
+        val newBag = p.bagItems.toMutableList().apply { add(existing.copy(quantity = 1)) }
+        val updatedPlayer = p.copy(
+            equippedItems = newEquipped,
+            bagItems = newBag,
+        ).let { up ->
+            up.copy(
+                currentHp = up.currentHp.coerceAtMost(up.maxHp),
+                currentKi = up.currentKi.coerceAtMost(up.maxKi),
+            )
+        }
+        soundEngine.play(SoundEffect.EQUIP)
+        _worldState.value = _worldState.value.copy(player = updatedPlayer)
+        _uiState.update { it.copy(player = updatedPlayer) }
+        showBanner("Đã tháo ${existing.name} vào Hành Trang")
+    }
+
+    fun discardBagItem(item: GameItem) {
+        val p = _worldState.value.player
+        val newBag = p.bagItems.toMutableList()
+        val idx = newBag.indexOfFirst { it.id == item.id }
+        if (idx < 0) return
+        if (newBag[idx].quantity > 1) {
+            newBag[idx] = newBag[idx].copy(quantity = newBag[idx].quantity - 1)
+        } else {
+            newBag.removeAt(idx)
+        }
+        val updatedPlayer = p.copy(bagItems = newBag)
+        soundEngine.play(SoundEffect.UI_CLICK)
+        _worldState.value = _worldState.value.copy(player = updatedPlayer)
+        _uiState.update { it.copy(player = updatedPlayer) }
+        showBanner("Đã bỏ ${item.name} khỏi Hành Trang")
     }
 
     fun useConsumable(item: GameItem) {
@@ -805,6 +1195,7 @@ class GameViewModel : ViewModel() {
         val newKi = (p.currentKi + item.healKi).coerceAtMost(p.maxKi)
         val updatedPlayer = p.copy(currentHp = newHp, currentKi = newKi, bagItems = newBag)
 
+        soundEngine.play(SoundEffect.REWARD)
         simFloatingTexts += FloatingText(
             id = nextEffectId++,
             x = p.x,
@@ -929,9 +1320,16 @@ class GameViewModel : ViewModel() {
         val nextAttackAnimTimer = (player.attackAnimTimerMs - dtMs).coerceAtLeast(0L)
         val nextAttackCooldown = (player.attackCooldownMs - dtMs).coerceAtLeast(0L)
         val nextHitFlash = (player.hitFlashMs - dtMs).coerceAtLeast(0L)
-        val prevSkill1Sec = ceil(simSkill1CooldownMs / 1000.0).toInt()
-        simSkill1CooldownMs = (simSkill1CooldownMs - dtMs).coerceAtLeast(0L)
-        val newSkill1Sec = ceil(simSkill1CooldownMs / 1000.0).toInt()
+        val nextShieldBuff = (player.shieldBuffMs - dtMs).coerceAtLeast(0L)
+
+        var skillSecChanged = false
+        for (i in simSkillCooldownsMs.indices) {
+            val prevSec = ceil(simSkillCooldownsMs[i] / 1000.0).toInt()
+            simSkillCooldownsMs[i] = (simSkillCooldownsMs[i] - dtMs).coerceAtLeast(0L)
+            val newSec = ceil(simSkillCooldownsMs[i] / 1000.0).toInt()
+            if (prevSec != newSec) skillSecChanged = true
+        }
+        simSkill1CooldownMs = simSkillCooldownsMs[0]
 
         // Smooth grounded 5-frame walk cycle when feet are on the ground
         var walkFrame = player.walkFrameIndex
@@ -958,7 +1356,7 @@ class GameViewModel : ViewModel() {
         val targetCam = (newX - viewportWidthPx * 0.42f).coerceIn(0f, maxCam)
         simCameraX += (targetCam - simCameraX) * (1f - exp(-9f * dtSec))
 
-        var hudStatsChanged = prevSkill1Sec != newSkill1Sec
+        var hudStatsChanged = skillSecChanged
         regenAccumulatorMs += dtMs
         if (regenAccumulatorMs >= 450L) {
             regenAccumulatorMs = 0L
@@ -985,6 +1383,7 @@ class GameViewModel : ViewModel() {
             attackAnimTimerMs = nextAttackAnimTimer,
             attackCooldownMs = nextAttackCooldown,
             hitFlashMs = nextHitFlash,
+            shieldBuffMs = nextShieldBuff,
             currentHp = curHp,
             currentKi = curKi,
         )
@@ -1382,6 +1781,7 @@ class GameViewModel : ViewModel() {
             skillBursts = simSkillBursts.toList(),
             particles = simParticles.toList(),
             floatingTexts = simFloatingTexts.toList(),
+            shieldActive = player.shieldBuffMs > 0L,
         )
 
         // 7. Push slow HUD StateFlow ONLY when HUD elements actually change
@@ -1416,6 +1816,7 @@ class GameViewModel : ViewModel() {
                     slashEffects = simSlashes.toList(),
                     floatingTexts = simFloatingTexts.toList(),
                     skill1CooldownMs = simSkill1CooldownMs,
+                    skillCooldownsMs = simSkillCooldownsMs.toList(),
                     bannerMessage = bannerMsg,
                     nearNpc = nearNpc,
                     nearPortal = nearPortal,
@@ -1505,8 +1906,10 @@ class GameViewModel : ViewModel() {
                     type = FloatingTextType.SUC_MANH,
                 )
                 spawnQiBurst(m.x, 48f, count = if (isCrit) 12 else 6, colorArgb = if (isCrit) 0xFFFBBF24 else 0xFFFDE047)
+                soundEngine.play(if (isCrit) SoundEffect.HIT_CRIT else SoundEffect.HIT_NORMAL)
 
                 if (remainingHp == 0) {
+                    soundEngine.play(SoundEffect.REWARD)
                     val drop = rollMonsterDrop(m.type)
                     updatedPlayer = grantExpAndItem(
                         player = updatedPlayer,

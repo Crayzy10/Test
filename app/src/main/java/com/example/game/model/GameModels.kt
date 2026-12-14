@@ -133,6 +133,14 @@ data class SkillSlotInfo(
     val isLocked: Boolean = true,
     val damagePercent: Int = 100,
     val cooldownSeconds: Int = 0,
+    val level: Int = if (isLocked) 0 else 1,
+    val maxLevel: Int = 7,
+    val masteryPercent: Int = 0,
+    val kiCost: Int = 15,
+    val learnCostKhiVan: Long = 150L,
+    val requiredSucManh: Long = 0L,
+    val description: String = unlockHint,
+    val isShieldBuff: Boolean = false,
 )
 
 enum class QuestStage {
@@ -233,6 +241,7 @@ data class PlayerState(
     val attackAnimTimerMs: Long = 0L,
     val attackCooldownMs: Long = 0L,
     val hitFlashMs: Long = 0L,
+    val shieldBuffMs: Long = 0L,
     // Equipment & Bag
     val equippedItems: Map<EquipSlot, GameItem> = emptyMap(),
     val bagItems: List<GameItem> = emptyList(),
@@ -248,7 +257,7 @@ data class PlayerState(
     val maxKi: Int get() = baseMaxKi + bonusKi
     val totalAtk: Int get() = baseAtk + bonusAtk
     val totalCritPercent: Int get() = (baseCritPercent + bonusCrit).coerceAtMost(100)
-    val totalDef: Int get() = baseDef + bonusDef
+    val totalDef: Int get() = baseDef + bonusDef + if (shieldBuffMs > 0L) 20 else 0
 
     // Aura is hidden until reaching 1,500,000 Sức Mạnh
     val hasAura: Boolean get() = sucManh >= AURA_UNLOCK_SUC_MANH
@@ -396,12 +405,14 @@ data class WorldRenderState(
     val skillBursts: List<SkillBurstEffect> = emptyList(),
     val particles: List<ParticleEffect> = emptyList(),
     val floatingTexts: List<FloatingText> = emptyList(),
+    val shieldActive: Boolean = false,
 )
 
 @Immutable
 data class GameUiState(
     val hasSelectedClass: Boolean = false,
     val selectedDraftClass: CultivatorClass = CultivatorClass.KIEM_TU,
+    val draftCharacterName: String = "Lam Ngọc",
     val currentMap: GameMapId = GameMapId.TIEN_GIA,
     val player: PlayerState = PlayerState(),
     val quest: QuestState = QuestState(),
@@ -413,6 +424,8 @@ data class GameUiState(
     val lockedSkills: List<SkillSlotInfo> = emptyList(),
     val skill1CooldownMs: Long = 0L,
     val skill1MaxCooldownMs: Long = 10_000L,
+    val skillCooldownsMs: List<Long> = listOf(0L, 0L, 0L, 0L),
+    val skillMaxCooldownsMs: List<Long> = listOf(10_000L, 12_000L, 18_000L, 22_000L),
     val showProfileModal: Boolean = false,
     val profileInitialTab: Int = 0,
     val npcDialog: NpcDialogData? = null,
@@ -421,4 +434,6 @@ data class GameUiState(
     val nearPortal: Boolean = false,
     val portalDestination: GameMapId? = null,
     val nearShrine: Boolean = false,
+    val soundEnabled: Boolean = true,
+    val musicEnabled: Boolean = true,
 )

@@ -328,4 +328,35 @@ class GameLogicUnitTest {
         vm.useSkill1()
         assertEquals(10_000L, vm.uiState.value.skill1CooldownMs)
     }
+
+    @Test
+    fun skillLearningShieldBuffCustomNameAndUnequipWork() {
+        val vm = GameViewModel()
+        vm.setDraftName("Thanh Long")
+        vm.confirmClassAndStart(CultivatorClass.KIEM_TU)
+        assertEquals("Thanh Long", vm.uiState.value.player.name)
+
+        // Grant enough SM & KV to learn Skill 2 & Skill 3
+        vm.grantSucManhAndKhiVanForTest(sucManh = 3_000L, khiVan = 1_000L)
+        vm.learnOrUpgradeSkill("k2")
+        vm.learnOrUpgradeSkill("k3")
+
+        val skills = vm.uiState.value.lockedSkills
+        assertFalse(skills[1].isLocked)
+        assertEquals(1, skills[1].level)
+        assertFalse(skills[2].isLocked)
+        assertEquals(1, skills[2].level)
+
+        // Cast Skill 3 (Hộ Thể) -> boosts DEF by +20 while shield is active
+        val baseDef = vm.uiState.value.player.totalDef
+        vm.useSkillSlot(2)
+        assertTrue(vm.uiState.value.player.shieldBuffMs > 0L)
+        assertEquals(baseDef + 20, vm.uiState.value.player.totalDef)
+
+        // Unequip weapon moves it to bag
+        val prevBagCount = vm.uiState.value.player.bagItems.size
+        vm.unequipSlot(EquipSlot.VU_KHI)
+        assertEquals(prevBagCount + 1, vm.uiState.value.player.bagItems.size)
+        assertEquals(null, vm.uiState.value.player.equippedItems[EquipSlot.VU_KHI])
+    }
 }

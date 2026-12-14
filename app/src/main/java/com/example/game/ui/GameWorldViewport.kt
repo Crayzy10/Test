@@ -138,7 +138,7 @@ fun GameWorldViewport(
             val cameraX = state.cameraX
             val timeSec = state.animTimeSec
 
-            // 1. Background & Ground Platform Layer
+            // 1. Background, 2.5D Midground Parallax & Ground Platform Layer
             when (state.currentMap) {
                 GameMapId.TIEN_GIA -> {
                     if (bgHomeSect != null && groundTienGia != null) {
@@ -146,12 +146,14 @@ fun GameWorldViewport(
                             bgSky = bgHomeSect,
                             groundStrip = groundTienGia,
                             groundSurfaceOffsetRatio = 0.34f,
-                            bottomFillColor = Color(0xFF9C6B3B),
+                            bottomFillColor = Color(0xFF84552B),
                             cameraX = cameraX,
                             worldWidth = state.currentMap.worldWidth,
                             screenW = screenW,
                             screenH = screenH,
                             groundY = groundScreenY,
+                            timeSec = timeSec,
+                            isDemonRealm = false,
                         )
                     }
                     drawSpiritShrine(GameViewModel.SHRINE_X - cameraX, groundScreenY, timeSec)
@@ -177,12 +179,14 @@ fun GameWorldViewport(
                             bgSky = bgQuyVuc,
                             groundStrip = groundQuyVuc,
                             groundSurfaceOffsetRatio = 0.36f,
-                            bottomFillColor = Color(0xFF1A0F14),
+                            bottomFillColor = Color(0xFF160B12),
                             cameraX = cameraX,
                             worldWidth = state.currentMap.worldWidth,
                             screenW = screenW,
                             screenH = screenH,
                             groundY = groundScreenY,
+                            timeSec = timeSec,
+                            isDemonRealm = true,
                         )
                     }
                     drawPortalGate(GameViewModel.PORTAL_LEFT_QUY_VUC_X - cameraX, groundScreenY, DemonViolet, timeSec)
@@ -218,11 +222,17 @@ fun GameWorldViewport(
             val pyBottom = groundScreenY - player.y
             val shadowScale = (1f - (player.y / 300f)).coerceIn(0.38f, 1f)
 
-            // Ground shadow oval under feet
+            // 2.5D Soft Radial Ground Shadow under feet
+            val shadowW = 82f * shadowScale
+            val shadowH = 18f * shadowScale
             drawOval(
-                color = Color(0x66000000),
-                topLeft = Offset(px - 34f * shadowScale, groundScreenY - 6f),
-                size = Size(68f * shadowScale, 13f * shadowScale),
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x99000000), Color(0x44000000), Color.Transparent),
+                    center = Offset(px, groundScreenY + 1f),
+                    radius = shadowW / 2f,
+                ),
+                topLeft = Offset(px - shadowW / 2f, groundScreenY - shadowH / 2f + 1f),
+                size = Size(shadowW, shadowH),
             )
 
             val isKiemTu = player.cultivatorClass == CultivatorClass.KIEM_TU
@@ -232,9 +242,9 @@ fun GameWorldViewport(
             if (player.hasAura && player.y < 14f) {
                 val pulse = 1f + 0.08f * sin(timeSec * 5f)
                 drawOval(
-                    color = auraColor.copy(alpha = 0.42f),
-                    topLeft = Offset(px - 44f * pulse, groundScreenY - 11f),
-                    size = Size(88f * pulse, 20f),
+                    color = auraColor.copy(alpha = 0.48f),
+                    topLeft = Offset(px - 46f * pulse, groundScreenY - 11f),
+                    size = Size(92f * pulse, 22f),
                     style = Stroke(width = 3.5f),
                 )
             }
@@ -301,6 +311,28 @@ fun GameWorldViewport(
                         cap = StrokeCap.Round,
                     )
                 }
+            }
+
+            // Active Skill 3 Shield Barrier (Hộ Thể / Ma Giáp)
+            if (state.shieldActive) {
+                val shieldColor = if (isKiemTu) Color(0xFF34D399) else DemonViolet
+                val shieldR = targetHeightPx * 0.56f
+                val shieldCenterY = drawTop + targetHeightPx * 0.5f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, shieldColor.copy(alpha = 0.16f), shieldColor.copy(alpha = 0.45f)),
+                        center = Offset(px, shieldCenterY),
+                        radius = shieldR,
+                    ),
+                    radius = shieldR,
+                    center = Offset(px, shieldCenterY),
+                )
+                drawCircle(
+                    color = shieldColor.copy(alpha = 0.8f),
+                    radius = shieldR,
+                    center = Offset(px, shieldCenterY),
+                    style = Stroke(width = 2.5f),
+                )
             }
 
             // Player Overhead Nameplate + Cảnh Giới
@@ -509,7 +541,7 @@ fun GameWorldViewport(
                 )
             }
 
-            // 7. Floating Combat & Reward Texts
+            // 7. Crisp Outlined Floating Combat & Reward Texts
             state.floatingTexts.forEach { ft ->
                 val progress = (ft.ageMs.toFloat() / ft.maxAgeMs.toFloat()).coerceIn(0f, 1f)
                 val fx = ft.x - cameraX
@@ -523,19 +555,42 @@ fun GameWorldViewport(
                     FloatingTextType.NOTICE -> SpiritCyan
                     FloatingTextType.SUC_MANH -> Color(0xFFFBBF24)
                 }
+                val fontSize = if (ft.type == FloatingTextType.CRIT_DMG) 15.5.sp else 12.5.sp
+                val alpha = (1f - progress * 0.72f).coerceIn(0f, 1f)
+                val shadowMeasured = textMeasurer.measure(
+                    text = ft.text,
+                    style = TextStyle(
+                        color = Color(0xCC020617).copy(alpha = alpha),
+                        fontSize = fontSize,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                )
                 val measured = textMeasurer.measure(
                     text = ft.text,
                     style = TextStyle(
-                        color = textColor.copy(alpha = 1f - progress * 0.75f),
-                        fontSize = if (ft.type == FloatingTextType.CRIT_DMG) 15.sp else 12.sp,
+                        color = textColor.copy(alpha = alpha),
+                        fontSize = fontSize,
                         fontWeight = FontWeight.ExtraBold,
                     ),
+                )
+                drawText(
+                    textLayoutResult = shadowMeasured,
+                    topLeft = Offset(fx - measured.size.width / 2f + 2f, fy + 2f),
                 )
                 drawText(
                     textLayoutResult = measured,
                     topLeft = Offset(fx - measured.size.width / 2f, fy),
                 )
             }
+
+            // 8. 2.5D Foreground Depth Silhouette Layer (1.28x parallax speed along bottom edge)
+            drawForegroundDepthSilhouettes(
+                cameraX = cameraX,
+                screenW = screenW,
+                screenH = screenH,
+                isDemonMap = state.currentMap != GameMapId.TIEN_GIA,
+                timeSec = timeSec,
+            )
         }
     }
 }
@@ -550,11 +605,13 @@ private fun DrawScope.drawParallaxAndTiledGround(
     screenW: Float,
     screenH: Float,
     groundY: Float,
+    timeSec: Float,
+    isDemonRealm: Boolean,
 ) {
-    // 1. Far parallax 1080p backdrop
+    // 1. Far parallax 1080p backdrop (slow 2.5D depth)
     val skyAspect = bgSky.width.toFloat() / bgSky.height.toFloat()
     val drawSkyH = screenH
-    val drawSkyW = (drawSkyH * skyAspect).coerceAtLeast(screenW * 1.35f)
+    val drawSkyW = (drawSkyH * skyAspect).coerceAtLeast(screenW * 1.42f)
     val maxCam = (worldWidth - screenW).coerceAtLeast(1f)
     val scrollRatio = (cameraX / maxCam).coerceIn(0f, 1f)
     val skyOffsetX = -(drawSkyW - screenW) * scrollRatio
@@ -567,6 +624,70 @@ private fun DrawScope.drawParallaxAndTiledGround(
         dstSize = IntSize(drawSkyW.roundToInt(), drawSkyH.roundToInt()),
         filterQuality = FilterQuality.High,
     )
+
+    // 1b. 2.5D Volumetric Lighting & Midground Parallax Peaks + Ambient Spirit Motes
+    if (!isDemonRealm) {
+        // Warm Immortal Sunbeam Rays
+        val rayShift = -(cameraX * 0.14f) % 520f
+        for (r in 0..3) {
+            val rx = rayShift + r * 440f
+            val rayPath = Path().apply {
+                moveTo(rx + 60f, 0f)
+                lineTo(rx + 180f, 0f)
+                lineTo(rx + 360f, groundY)
+                lineTo(rx + 140f, groundY)
+                close()
+            }
+            drawPath(
+                path = rayPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0x28FEF08A), Color(0x0AFEFA8A), Color.Transparent),
+                    startY = 0f,
+                    endY = groundY,
+                ),
+            )
+        }
+    } else {
+        // Abyssal Violet Fog & Crimson Glow in Quỷ Vực
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color(0x447C3AED), Color(0x664C1D95)),
+                startY = groundY - 120f,
+                endY = groundY + 12f,
+            ),
+            topLeft = Offset(0f, groundY - 120f),
+            size = Size(screenW, 132f),
+        )
+    }
+
+    // Midground 2.5D Distant Mountain Ridge Silhouettes (0.42x parallax)
+    val midShift = -(cameraX * 0.42f) % 460f
+    val ridgeColor = if (isDemonRealm) Color(0x661F0E2E) else Color(0x3D1E3A5F)
+    for (i in -1..5) {
+        val mx = midShift + i * 460f
+        val path = Path().apply {
+            moveTo(mx - 30f, groundY + 4f)
+            lineTo(mx + 120f, groundY - screenH * 0.16f)
+            lineTo(mx + 250f, groundY - screenH * 0.08f)
+            lineTo(mx + 370f, groundY - screenH * 0.19f)
+            lineTo(mx + 500f, groundY + 4f)
+            close()
+        }
+        drawPath(path, color = ridgeColor)
+    }
+
+    // Drifting ambient spirit fireflies / demon embers
+    val moteColor = if (isDemonRealm) Color(0xFFC084FC) else Color(0xFFFEF08A)
+    for (i in 0..9) {
+        val baseX = ((i * 217f - cameraX * 0.65f + timeSec * (12f + (i % 3) * 6f)) % (screenW + 80f))
+        val drawX = if (baseX < -40f) baseX + screenW + 80f else baseX
+        val drawY = groundY - 40f - ((i * 53f) % (groundY * 0.6f)) + sin(timeSec * 2.2f + i) * 14f
+        drawCircle(
+            color = moteColor.copy(alpha = 0.45f + 0.25f * sin(timeSec * 3f + i)),
+            radius = 2.6f + (i % 2) * 1.2f,
+            center = Offset(drawX, drawY),
+        )
+    }
 
     // 2. Seamless tiled 1080p foreground ground strip
     val stripScale = ((screenH - groundY) / (groundStrip.height * (1f - groundSurfaceOffsetRatio))).coerceIn(0.65f, 1.35f)
@@ -596,6 +717,41 @@ private fun DrawScope.drawParallaxAndTiledGround(
             topLeft = Offset(0f, bottomEdge - 2f),
             size = Size(screenW, screenH - bottomEdge + 4f),
         )
+    }
+
+    // 2.5D Ground Perspective Horizon AO Shadow & Specular Rim
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0x40000000), Color.Transparent),
+            startY = groundY - 10f,
+            endY = groundY + 14f,
+        ),
+        topLeft = Offset(0f, groundY - 10f),
+        size = Size(screenW, 24f),
+    )
+}
+
+private fun DrawScope.drawForegroundDepthSilhouettes(
+    cameraX: Float,
+    screenW: Float,
+    screenH: Float,
+    isDemonMap: Boolean,
+    timeSec: Float,
+) {
+    val fgShift = -(cameraX * 1.28f) % 320f
+    val silhouetteColor = if (isDemonMap) Color(0x99090412) else Color(0x770B1E13)
+    for (i in -1..7) {
+        val fx = fgShift + i * 320f
+        val sway = sin(timeSec * 2.5f + i) * 3f
+        val tuft = Path().apply {
+            moveTo(fx, screenH)
+            lineTo(fx + 14f + sway, screenH - 22f)
+            lineTo(fx + 28f, screenH)
+            lineTo(fx + 42f + sway * 0.7f, screenH - 16f)
+            lineTo(fx + 58f, screenH)
+            close()
+        }
+        drawPath(tuft, color = silhouetteColor)
     }
 }
 
@@ -805,16 +961,20 @@ private fun DrawScope.drawMonsterSpriteAndBar(
     val targetWidthPx = targetHeightPx * aspect
     val drawTop = groundY - targetHeightPx + 4f - stepBob
 
-    // Ground shadow oval
+    // 2.5D Soft Radial Ground Shadow Oval
     val shadowW = when (monster.type) {
-        MonsterType.LON_RUNG -> 72f
-        MonsterType.QUY_CAU -> 96f
-        MonsterType.MA_TON -> 92f
+        MonsterType.LON_RUNG -> 82f
+        MonsterType.QUY_CAU -> 106f
+        MonsterType.MA_TON -> 108f
     }
     drawOval(
-        color = Color(0x66000000),
-        topLeft = Offset(screenX - shadowW / 2f, groundY - 6f),
-        size = Size(shadowW, 13f),
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x99000000), Color(0x44000000), Color.Transparent),
+            center = Offset(screenX, groundY + 1f),
+            radius = shadowW / 2f,
+        ),
+        topLeft = Offset(screenX - shadowW / 2f, groundY - 8f),
+        size = Size(shadowW, 18f),
     )
 
     // Boss Ma Tôn demon sigil aura ring beneath feet
