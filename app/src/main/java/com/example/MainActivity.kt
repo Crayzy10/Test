@@ -11,8 +11,22 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,9 +37,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -46,8 +68,12 @@ import com.example.game.ui.GameWorldViewport
 import com.example.game.ui.LoadingSaveScreen
 import com.example.game.ui.NpcQuestDialogModal
 import com.example.game.ui.signOutFromGame
+import com.example.ui.theme.ImmortalGold
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.TextSecondary
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -68,8 +94,26 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppEntry() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     val context = LocalContext.current
+    val isFirebaseReady = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty() ||
+            runCatching { FirebaseApp.initializeApp(context) != null }.getOrDefault(false)
+    }
+
+    if (!isFirebaseReady) {
+        var playOffline by remember { mutableStateOf(false) }
+        if (playOffline) {
+            val offlineViewModel: GameViewModel = viewModel(key = "offline_session")
+            TienKiemKyApp(gameViewModel = offlineViewModel)
+        } else {
+            MissingFirebaseConfigScreen(
+                onPlayOffline = { playOffline = true },
+            )
+        }
+        return
+    }
+
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -119,6 +163,71 @@ fun AppEntry() {
                     )
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun MissingFirebaseConfigScreen(
+    onPlayOffline: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Image(
+            painter = painterResource(id = R.drawable.bg_home_sect),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xBA061326)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xF00B1628),
+                border = BorderStroke(1.5.dp, ImmortalGold.copy(alpha = 0.8f)),
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(min = 300.dp, max = 440.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "TIÊN KIẾM KÝ · 2.5D",
+                        color = ImmortalGold,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = "Bản APK này chưa kèm tệp cấu hình app/google-services.json nên chưa bật được Đăng nhập Google & Lưu Cloud. Bạn vẫn có thể vào chơi ngay ở chế độ cục bộ.",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Button(
+                        onClick = onPlayOffline,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ImmortalGold,
+                            contentColor = ObsidianBg,
+                        ),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(
+                            text = "Vào Chơi Ngay (Chế độ Offline)",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
         }
     }
 }
