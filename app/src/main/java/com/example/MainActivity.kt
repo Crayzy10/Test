@@ -1,6 +1,12 @@
 package com.example
 
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -11,28 +17,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.game.GameViewModel
+import com.example.game.data.GameSaveRepository
 import com.example.game.model.CultivatorClass
+import com.example.game.ui.AuthScreen
 import com.example.game.ui.CharacterProfileModal
 import com.example.game.ui.ClassSelectionScreen
 import com.example.game.ui.GameHudOverlay
 import com.example.game.ui.GameWorldViewport
+import com.example.game.ui.LoadingSaveScreen
 import com.example.game.ui.NpcQuestDialogModal
+import com.example.game.ui.signOutFromGame
 import com.example.ui.theme.MyApplicationTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.isActive
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,14 +60,74 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MyApplicationTheme {
-                TienKiemKyApp()
+                AppEntry()
             }
         }
     }
 }
 
 @Composable
-fun TienKiemKyApp(gameViewModel: GameViewModel = viewModel()) {
+fun AppEntry() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose {
+            Firebase.auth.removeAuthStateListener(listener)
+        }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+        )
+    } else {
+        val uid = user.uid
+        val email = user.email
+        key(uid) {
+            val gameViewModel: GameViewModel = viewModel(
+                key = uid,
+                factory = viewModelFactory {
+                    initializer {
+                        val app = checkNotNull(this[APPLICATION_KEY]) {
+                            "APPLICATION_KEY missing from CreationExtras"
+                        }
+                        val databaseId = app.getString(R.string.firestore_database_id)
+                        val db = FirebaseFirestore.getInstance(databaseId)
+                        GameViewModel(
+                            saveRepository = GameSaveRepository(db),
+                            currentUserId = uid,
+                            accountEmail = email,
+                        )
+                    }
+                },
+            )
+            TienKiemKyApp(
+                gameViewModel = gameViewModel,
+                onSignOut = {
+                    signOutFromGame(
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onSignOutComplete = { currentUser = Firebase.auth.currentUser },
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+fun TienKiemKyApp(
+    gameViewModel: GameViewModel = viewModel(),
+    onSignOut: (() -> Unit)? = null,
+) {
     val uiState by gameViewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -81,7 +160,14 @@ fun TienKiemKyApp(gameViewModel: GameViewModel = viewModel()) {
         }
     }
 
-    if (!uiState.hasSelectedClass) {
+    if (uiState.isLoadingSave || uiState.saveLoadError != null) {
+        LoadingSaveScreen(
+            message = "Đang tải dữ liệu tu tiên...",
+            errorMessage = uiState.saveLoadError,
+            onRetry = gameViewModel::retryLoadSavedCharacter,
+            onSignOut = onSignOut,
+        )
+    } else if (!uiState.hasSelectedClass) {
         ClassSelectionScreen(
             selectedClass = uiState.selectedDraftClass,
             onSelectClass = gameViewModel::setDraftClass,
@@ -131,19 +217,24 @@ fun TienKiemKyApp(gameViewModel: GameViewModel = viewModel()) {
             AnimatedVisibility(
                 visible = uiState.showProfileModal,
                 enter = slideInHorizontally(
-                    animationSpec = androidx.compose.animation.core.tween(180),
+                    animationSpec = tween(180),
                     initialOffsetX = { -it },
-                ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(160)),
+                ) + fadeIn(animationSpec = tween(160)),
                 exit = slideOutHorizontally(
-                    animationSpec = androidx.compose.animation.core.tween(160),
+                    animationSpec = tween(160),
                     targetOffsetX = { -it },
-                ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(140)),
+                ) + fadeOut(animationSpec = tween(140)),
             ) {
                 CharacterProfileModal(
                     player = uiState.player,
                     initialTab = uiState.profileInitialTab,
                     skills = uiState.lockedSkills,
                     quest = uiState.quest,
+                    accountEmail = uiState.accountEmail,
+                    isSaving = uiState.isSaving,
+                    lastSavedText = uiState.lastSavedText,
+                    onSaveNow = gameViewModel::saveNow,
+                    onSignOut = onSignOut,
                     onDismiss = gameViewModel::closeProfile,
                     onEquipItem = gameViewModel::equipItem,
                     onUnequipSlot = gameViewModel::unequipSlot,

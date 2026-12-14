@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "CharacterSave": {
+      "title": "CharacterSave",
+      "description": "Persistent player save state including immutable chosen sect class, stats, quest stage, equipment, bag, and skills.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the player." },
+        "name": { "type": "string", "description": "Cultivator character display name (1-30 chars)." },
+        "cultivatorClass": {
+          "type": "string",
+          "enum": ["KIEM_TU", "MA_TU"],
+          "description": "Chosen sect class, permanently locked after character creation."
+        },
+        "currentMap": {
+          "type": "string",
+          "enum": ["TIEN_GIA", "NUI_PHONG_CHAU", "QUY_VUC"],
+          "description": "Current map ID."
+        },
+        "level": { "type": "integer", "description": "Character level." },
+        "exp": { "type": "integer", "description": "Current experience points." },
+        "expToNext": { "type": "integer", "description": "Experience required for next level." },
+        "linhThach": { "type": "integer", "description": "Spirit stones currency." },
+        "sucManh": { "type": "integer", "description": "Cultivation power (Sức Mạnh)." },
+        "khiVan": { "type": "integer", "description": "Luck points (Khí Vận) for upgrades." },
+        "hpUpgrades": { "type": "integer", "description": "HP upgrade count." },
+        "kiUpgrades": { "type": "integer", "description": "KI upgrade count." },
+        "atkUpgrades": { "type": "integer", "description": "ATK upgrade count." },
+        "defUpgrades": { "type": "integer", "description": "DEF upgrade count." },
+        "critUpgrades": { "type": "integer", "description": "Crit upgrade count." },
+        "baseMaxHp": { "type": "integer", "description": "Base maximum HP." },
+        "baseMaxKi": { "type": "integer", "description": "Base maximum KI." },
+        "baseAtk": { "type": "integer", "description": "Base attack power." },
+        "baseCritPercent": { "type": "integer", "description": "Base crit percentage (0-100)." },
+        "baseDef": { "type": "integer", "description": "Base defense." },
+        "currentHp": { "type": "integer", "description": "Current HP." },
+        "currentKi": { "type": "integer", "description": "Current KI." },
+        "posX": { "type": "number", "description": "World X coordinate." },
+        "posY": { "type": "number", "description": "World Y coordinate." },
+        "questStage": {
+          "type": "string",
+          "enum": [
+            "NOT_ACCEPTED_1",
+            "KILL_BOARS_1",
+            "TURN_IN_1",
+            "KILL_HOUNDS_2",
+            "TURN_IN_2",
+            "KILL_BOSS_3",
+            "TURN_IN_3",
+            "COMPLETED_ALL"
+          ],
+          "description": "Current main quest stage."
+        },
+        "boarsKilled": { "type": "integer", "description": "Boars killed for quest 1." },
+        "houndsKilled": { "type": "integer", "description": "Hounds killed for quest 2." },
+        "bossKilled": { "type": "integer", "description": "Bosses killed for quest 3." },
+        "questMinimized": { "type": "boolean", "description": "Whether the quest tracker is minimized." },
+        "soundEnabled": { "type": "boolean", "description": "SFX enabled preference." },
+        "musicEnabled": { "type": "boolean", "description": "BGM enabled preference." },
+        "equippedItems": { "type": "object", "description": "Equipped items keyed by EquipSlot name." },
+        "bagItems": { "type": "array", "description": "Inventory items list." },
+        "skills": { "type": "array", "description": "Skill slots progress list." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last save server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "name",
+        "cultivatorClass",
+        "currentMap",
+        "level",
+        "exp",
+        "expToNext",
+        "linhThach",
+        "sucManh",
+        "khiVan",
+        "hpUpgrades",
+        "kiUpgrades",
+        "atkUpgrades",
+        "defUpgrades",
+        "critUpgrades",
+        "baseMaxHp",
+        "baseMaxKi",
+        "baseAtk",
+        "baseCritPercent",
+        "baseDef",
+        "currentHp",
+        "currentKi",
+        "posX",
+        "posY",
+        "questStage",
+        "boarsKilled",
+        "houndsKilled",
+        "bossKilled",
+        "questMinimized",
+        "soundEnabled",
+        "musicEnabled",
+        "equippedItems",
+        "bagItems",
+        "skills",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/CharacterSave" },
+      "description": "Per-user saved character document (id = 'main') with immutable cultivatorClass once created."
+    }
+  }
+}

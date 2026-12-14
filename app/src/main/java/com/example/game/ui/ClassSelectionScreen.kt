@@ -474,50 +474,71 @@ fun ClassSelectionScreen(
                 }
             }
 
-            // Bottom-Center Classic Glossy Orange/Gold "Tạo Mới · Vào Giang Hồ" Button
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .widthIn(min = 220.dp, max = 300.dp)
-                    .height(48.dp)
-                    .shadow(8.dp, RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onStartGame(selectedClass) }
-                    .testTag("start_game_button"),
-                shape = RoundedCornerShape(14.dp),
-                color = Color.Transparent,
-                border = BorderStroke(2.dp, Color(0xFFFDE68A)),
+            // Bottom-Center Permanent Lock Warning + Classic Glossy Orange/Gold Start Button
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Box(
+                Surface(
+                    color = Color(0xDC0B172A),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.7f)),
+                ) {
+                    Text(
+                        text = "Lưu ý: Chọn Kiếm Tu hoặc Ma Tu xong sẽ khóa vĩnh viễn, không thể đổi lại!",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                            .testTag("class_lock_notice"),
+                    )
+                }
+
+                Surface(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFFFB923C),
-                                    Color(0xFFEA580C),
-                                    Color(0xFFC2410C),
+                        .widthIn(min = 220.dp, max = 300.dp)
+                        .height(48.dp)
+                        .shadow(8.dp, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onStartGame(selectedClass) }
+                        .testTag("start_game_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(2.dp, Color(0xFFFDE68A)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFFFB923C),
+                                        Color(0xFFEA580C),
+                                        Color(0xFFC2410C),
+                                    ),
                                 ),
                             ),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = "Tạo Mới · Vào ${selectedClass.displayName}",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Tạo Mới · Vào ${selectedClass.displayName}",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
                     }
                 }
             }

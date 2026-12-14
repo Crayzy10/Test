@@ -3,8 +3,10 @@ package com.example.game
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.game.audio.GameSoundEngine
 import com.example.game.audio.SoundEffect
+import com.example.game.data.GameSaveRepository
 import com.example.game.model.CultivatorClass
 import com.example.game.model.EnemyProjectile
 import com.example.game.model.EquipSlot
@@ -28,10 +30,17 @@ import com.example.game.model.SkillSlotInfo
 import com.example.game.model.SlashEffect
 import com.example.game.model.StatUpgradeType
 import com.example.game.model.WorldRenderState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -39,7 +48,11 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
-class GameViewModel : ViewModel() {
+class GameViewModel(
+    private val saveRepository: GameSaveRepository? = null,
+    private val currentUserId: String? = null,
+    private val accountEmail: String? = null,
+) : ViewModel() {
 
     companion object {
         const val NPC_X = 280f
@@ -95,14 +108,206 @@ class GameViewModel : ViewModel() {
     private var simAnimTimeSec: Float = 0f
 
     private val soundEngine = GameSoundEngine()
+    private val saveMutex = Mutex()
+    private var hasUnsavedChanges = false
+    private var periodicSaveAccumulatorMs = 0L
+    private var activeSaveJob: Job? = null
+
+    init {
+        if (saveRepository != null && !currentUserId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    isLoadingSave = true,
+                    accountEmail = accountEmail,
+                )
+            }
+            loadSavedCharacter()
+        } else {
+            _uiState.update { it.copy(accountEmail = accountEmail) }
+        }
+    }
+
+    fun retryLoadSavedCharacter() {
+        if (saveRepository != null && !currentUserId.isNullOrBlank()) {
+            loadSavedCharacter()
+        }
+    }
+
+    private fun loadSavedCharacter() {
+        val repo = saveRepository ?: return
+        val uid = currentUserId?.takeIf { it.isNotBlank() } ?: return
+        _uiState.update { it.copy(isLoadingSave = true, saveLoadError = null) }
+        viewModelScope.launch {
+            val result = repo.loadCharacter(uid)
+            result.onSuccess { loaded ->
+                if (loaded == null) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingSave = false,
+                            saveLoadError = null,
+                            hasSelectedClass = false,
+                        )
+                    }
+                } else {
+                    val baseSkills = skillsForClass(loaded.player.cultivatorClass)
+                    val savedById = loaded.skillProgress.associateBy { it.id }
+                    val restoredSkills = baseSkills.map { base ->
+                        val saved = savedById[base.id]
+                        if (saved != null) {
+                            base.copy(
+                                isLocked = saved.locked,
+                                level = saved.level,
+                                damagePercent = saved.damagePercent,
+                                masteryPercent = saved.masteryPercent,
+                                unlockHint = saved.unlockHint.ifBlank { base.unlockHint },
+                            )
+                        } else {
+                            base
+                        }
+                    }
+
+                    simMonsters = createInitialMonsters()
+                    simProjectiles.clear()
+                    simEnemyProjectiles.clear()
+                    simSlashes.clear()
+                    simSkillBursts.clear()
+                    simParticles.clear()
+                    simFloatingTexts.clear()
+                    simSkill1CooldownMs = 0L
+                    for (i in simSkillCooldownsMs.indices) simSkillCooldownsMs[i] = 0L
+                    simAnimTimeSec = 0f
+                    simCameraX = (loaded.player.x - viewportWidthPx * 0.42f)
+                        .coerceIn(0f, (loaded.currentMap.worldWidth - viewportWidthPx).coerceAtLeast(0f))
+
+                    soundEngine.sfxEnabled = loaded.soundEnabled
+                    soundEngine.bgmEnabled = loaded.musicEnabled
+                    if (loaded.musicEnabled) {
+                        soundEngine.startBgm()
+                    }
+
+                    bannerClearAtMs = System.currentTimeMillis() + 4500L
+                    _uiState.value = GameUiState(
+                        hasSelectedClass = true,
+                        selectedDraftClass = loaded.player.cultivatorClass,
+                        draftCharacterName = loaded.player.name,
+                        currentMap = loaded.currentMap,
+                        player = loaded.player,
+                        quest = loaded.quest,
+                        monsters = simMonsters,
+                        lockedSkills = restoredSkills,
+                        skill1CooldownMs = 0L,
+                        skill1MaxCooldownMs = SKILL_1_COOLDOWN_MS,
+                        skillCooldownsMs = simSkillCooldownsMs.toList(),
+                        skillMaxCooldownsMs = simSkillMaxCooldownsMs.toList(),
+                        soundEnabled = loaded.soundEnabled,
+                        musicEnabled = loaded.musicEnabled,
+                        isLoadingSave = false,
+                        saveLoadError = null,
+                        lastSavedText = "Đã đồng bộ dữ liệu",
+                        accountEmail = accountEmail,
+                        bannerMessage = "Chào mừng ${loaded.player.name} (${loaded.player.cultivatorClass.displayName}) trở lại!",
+                    )
+                    _worldState.value = WorldRenderState(
+                        currentMap = loaded.currentMap,
+                        player = loaded.player,
+                        cameraX = simCameraX,
+                        animTimeSec = 0f,
+                        questActionable = loaded.quest.isActionableTurnIn,
+                        monsters = simMonsters,
+                    )
+                    hasUnsavedChanges = false
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingSave = false,
+                        saveLoadError = err.localizedMessage ?: "Không thể tải dữ liệu lưu trữ.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildSaveSnapshot(): GameUiState {
+        val hud = _uiState.value
+        val world = _worldState.value
+        return hud.copy(
+            currentMap = world.currentMap,
+            player = world.player,
+        )
+    }
+
+    private fun markDirtyAndSave(immediate: Boolean = false) {
+        if (!_uiState.value.hasSelectedClass) return
+        hasUnsavedChanges = true
+        if (!immediate || saveRepository == null || currentUserId.isNullOrBlank()) return
+        launchSave(isInitialCreate = false)
+    }
+
+    fun saveNow() {
+        if (!_uiState.value.hasSelectedClass) return
+        if (saveRepository == null || currentUserId.isNullOrBlank()) {
+            showBanner("Đã lưu tạm trong phiên (chế độ cục bộ).")
+            return
+        }
+        hasUnsavedChanges = true
+        launchSave(isInitialCreate = false, notifyOnSuccess = true)
+    }
+
+    private fun launchSave(isInitialCreate: Boolean, notifyOnSuccess: Boolean = false) {
+        val repo = saveRepository ?: return
+        val uid = currentUserId?.takeIf { it.isNotBlank() } ?: return
+        val snapshot = buildSaveSnapshot()
+        activeSaveJob = viewModelScope.launch {
+            saveMutex.withLock {
+                _uiState.update { it.copy(isSaving = true) }
+                val res = if (isInitialCreate) {
+                    repo.createCharacter(uid, snapshot)
+                } else {
+                    repo.saveProgress(uid, snapshot)
+                }
+                res.onSuccess {
+                    hasUnsavedChanges = false
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            lastSavedText = "Đã lưu Cloud",
+                        )
+                    }
+                    if (notifyOnSuccess) {
+                        showBanner("Đã lưu tiến trình nhân vật lên đám mây!")
+                    }
+                }.onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            lastSavedText = "Chờ đồng bộ...",
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCleared() {
+        if (_uiState.value.hasSelectedClass && hasUnsavedChanges && saveRepository != null && !currentUserId.isNullOrBlank()) {
+            val snapshot = buildSaveSnapshot()
+            val repo = saveRepository
+            val uid = currentUserId
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                repo.saveProgress(uid, snapshot)
+            }
+        }
         super.onCleared()
         soundEngine.release()
     }
 
     fun onLifecyclePause() {
         soundEngine.onPause()
+        if (_uiState.value.hasSelectedClass) {
+            hasUnsavedChanges = true
+            launchSave(isInitialCreate = false)
+        }
     }
 
     fun onLifecycleResume() {
@@ -117,6 +322,7 @@ class GameViewModel : ViewModel() {
         soundEngine.sfxEnabled = next
         _uiState.update { it.copy(soundEnabled = next) }
         if (next) soundEngine.play(SoundEffect.UI_CLICK)
+        markDirtyAndSave(immediate = true)
     }
 
     fun toggleMusic() {
@@ -124,6 +330,7 @@ class GameViewModel : ViewModel() {
         soundEngine.bgmEnabled = next
         _uiState.update { it.copy(musicEnabled = next) }
         soundEngine.play(SoundEffect.UI_CLICK)
+        markDirtyAndSave(immediate = true)
     }
 
     fun updateViewportWidth(widthPx: Float) {
@@ -133,16 +340,22 @@ class GameViewModel : ViewModel() {
     }
 
     fun setDraftClass(cultivatorClass: CultivatorClass) {
+        if (_uiState.value.hasSelectedClass) return
         soundEngine.play(SoundEffect.UI_CLICK)
         _uiState.update { it.copy(selectedDraftClass = cultivatorClass) }
     }
 
     fun setDraftName(name: String) {
+        if (_uiState.value.hasSelectedClass) return
         val sanitized = name.take(18)
         _uiState.update { it.copy(draftCharacterName = sanitized) }
     }
 
     fun confirmClassAndStart(cultivatorClass: CultivatorClass, customName: String? = null) {
+        if (_uiState.value.hasSelectedClass) {
+            showBanner("Môn phái đã được cố định, không thể đổi lại!")
+            return
+        }
         soundEngine.play(SoundEffect.REWARD)
         if (_uiState.value.musicEnabled) {
             soundEngine.startBgm()
@@ -229,7 +442,9 @@ class GameViewModel : ViewModel() {
             skillMaxCooldownsMs = simSkillMaxCooldownsMs.toList(),
             soundEnabled = _uiState.value.soundEnabled,
             musicEnabled = _uiState.value.musicEnabled,
-            bannerMessage = "Chào mừng $chosenName đến Tiên Gia! Gặp Sư Phụ nhận nhiệm vụ hoặc đánh quái luyện Sức Mạnh.",
+            accountEmail = accountEmail,
+            lastSavedText = if (saveRepository != null) "Đang lưu..." else null,
+            bannerMessage = "Chào mừng $chosenName đến Tiên Gia! Môn phái ${cultivatorClass.displayName} đã được khóa cố định.",
         )
         _worldState.value = WorldRenderState(
             currentMap = GameMapId.TIEN_GIA,
@@ -240,6 +455,9 @@ class GameViewModel : ViewModel() {
             monsters = simMonsters,
         )
         bannerClearAtMs = System.currentTimeMillis() + 4500L
+        if (saveRepository != null && !currentUserId.isNullOrBlank()) {
+            launchSave(isInitialCreate = true)
+        }
     }
 
     private fun skillsForClass(cultivatorClass: CultivatorClass): List<SkillSlotInfo> {
@@ -790,6 +1008,7 @@ class GameViewModel : ViewModel() {
             if (skill.isLocked) "Đã lĩnh ngộ tuyệt học ${skill.name}!"
             else "Đã nâng ${skill.name} lên Cấp $nextLevel!",
         )
+        markDirtyAndSave(immediate = true)
     }
 
     fun toggleQuestMinimized() {
@@ -797,6 +1016,7 @@ class GameViewModel : ViewModel() {
         _uiState.update { state ->
             state.copy(quest = state.quest.copy(isMinimized = !state.quest.isMinimized))
         }
+        markDirtyAndSave(immediate = false)
     }
 
     fun openProfile(initialTab: Int = 0) {
@@ -881,6 +1101,7 @@ class GameViewModel : ViewModel() {
         _worldState.value = _worldState.value.copy(player = updatedPlayer)
         _uiState.update { it.copy(player = updatedPlayer) }
         showBanner("Đã nâng ${statType.label} (+${statType.stepAmount * count})!")
+        markDirtyAndSave(immediate = true)
     }
 
     fun onLockedSkillClicked(skill: SkillSlotInfo) {
@@ -932,6 +1153,7 @@ class GameViewModel : ViewModel() {
             )
         }
         showBanner("Đã dịch chuyển đến ${targetMap.mapName}")
+        markDirtyAndSave(immediate = true)
     }
 
     fun interactNearest() {
@@ -1105,6 +1327,7 @@ class GameViewModel : ViewModel() {
                 bannerMessage = banner ?: state.bannerMessage,
             )
         }
+        markDirtyAndSave(immediate = true)
     }
 
     fun dismissNpcDialog() {
@@ -1141,6 +1364,7 @@ class GameViewModel : ViewModel() {
         _worldState.value = _worldState.value.copy(player = updatedPlayer)
         _uiState.update { it.copy(player = updatedPlayer) }
         showBanner("Đã trang bị ${item.name}")
+        markDirtyAndSave(immediate = true)
     }
 
     fun unequipSlot(slot: EquipSlot) {
@@ -1161,6 +1385,7 @@ class GameViewModel : ViewModel() {
         _worldState.value = _worldState.value.copy(player = updatedPlayer)
         _uiState.update { it.copy(player = updatedPlayer) }
         showBanner("Đã tháo ${existing.name} vào Hành Trang")
+        markDirtyAndSave(immediate = true)
     }
 
     fun discardBagItem(item: GameItem) {
@@ -1178,6 +1403,7 @@ class GameViewModel : ViewModel() {
         _worldState.value = _worldState.value.copy(player = updatedPlayer)
         _uiState.update { it.copy(player = updatedPlayer) }
         showBanner("Đã bỏ ${item.name} khỏi Hành Trang")
+        markDirtyAndSave(immediate = true)
     }
 
     fun useConsumable(item: GameItem) {
@@ -1208,6 +1434,7 @@ class GameViewModel : ViewModel() {
             floatingTexts = simFloatingTexts.toList(),
         )
         _uiState.update { it.copy(player = updatedPlayer) }
+        markDirtyAndSave(immediate = true)
     }
 
     fun useQuickPotion() {
@@ -1805,6 +2032,7 @@ class GameViewModel : ViewModel() {
             nearShrine != hud.nearShrine
         if (hudStatsChanged || nearChanged || bannerExpired || quest != hud.quest || currentMap != hud.currentMap) {
             hudSyncAccumulatorMs = 0L
+            hasUnsavedChanges = true
             _uiState.update {
                 it.copy(
                     currentMap = currentMap,
@@ -1823,6 +2051,17 @@ class GameViewModel : ViewModel() {
                     portalDestination = portalDest,
                     nearShrine = nearShrine,
                 )
+            }
+        }
+
+        if (abs(cleanedVx) > 25f) {
+            hasUnsavedChanges = true
+        }
+        periodicSaveAccumulatorMs += dtMs
+        if (periodicSaveAccumulatorMs >= 8000L) {
+            periodicSaveAccumulatorMs = 0L
+            if (hasUnsavedChanges && saveRepository != null && !currentUserId.isNullOrBlank()) {
+                launchSave(isInitialCreate = false)
             }
         }
     }
@@ -1934,6 +2173,7 @@ class GameViewModel : ViewModel() {
                         )
                     }
                     updatedQuest = advanceQuestOnKill(updatedQuest, m.type)
+                    hasUnsavedChanges = true
                     m.copy(
                         hp = 0,
                         isDead = true,

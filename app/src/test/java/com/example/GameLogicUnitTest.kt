@@ -359,4 +359,19 @@ class GameLogicUnitTest {
         assertEquals(prevBagCount + 1, vm.uiState.value.player.bagItems.size)
         assertEquals(null, vm.uiState.value.player.equippedItems[EquipSlot.VU_KHI])
     }
+
+    @Test
+    fun classSelectionIsLockedAfterConfirmation() {
+        val vm = GameViewModel()
+        vm.setDraftName("Kiếm Khách")
+        vm.confirmClassAndStart(CultivatorClass.KIEM_TU)
+        assertEquals(CultivatorClass.KIEM_TU, vm.uiState.value.player.cultivatorClass)
+
+        // Attempting to change draft class or re-confirm MA_TU must be ignored
+        vm.setDraftClass(CultivatorClass.MA_TU)
+        vm.confirmClassAndStart(CultivatorClass.MA_TU, customName = "Đổi Tên")
+        assertEquals(CultivatorClass.KIEM_TU, vm.uiState.value.player.cultivatorClass)
+        assertEquals("Kiếm Khách", vm.uiState.value.player.name)
+        assertTrue(vm.uiState.value.bannerMessage?.contains("cố định") == true)
+    }
 }

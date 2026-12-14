@@ -1,0 +1,147 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidClass(c) {
+      return c in ['KIEM_TU', 'MA_TU'];
+    }
+
+    function isValidMap(m) {
+      return m in ['TIEN_GIA', 'NUI_PHONG_CHAU', 'QUY_VUC'];
+    }
+
+    function isValidQuestStage(q) {
+      return q in [
+        'NOT_ACCEPTED_1',
+        'KILL_BOARS_1',
+        'TURN_IN_1',
+        'KILL_HOUNDS_2',
+        'TURN_IN_2',
+        'KILL_BOSS_3',
+        'TURN_IN_3',
+        'COMPLETED_ALL'
+      ];
+    }
+
+    function isValidCharacterSave(data, expectedUid) {
+      return data.userId is string &&
+             data.userId == expectedUid &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 30 &&
+             isValidClass(data.cultivatorClass) &&
+             isValidMap(data.currentMap) &&
+             data.level is int && data.level >= 1 && data.level <= 100000 &&
+             data.exp is int && data.exp >= 0 &&
+             data.expToNext is int && data.expToNext >= 1 &&
+             data.linhThach is int && data.linhThach >= 0 &&
+             data.sucManh is int && data.sucManh >= 0 &&
+             data.khiVan is int && data.khiVan >= 0 &&
+             data.hpUpgrades is int && data.hpUpgrades >= 0 &&
+             data.kiUpgrades is int && data.kiUpgrades >= 0 &&
+             data.atkUpgrades is int && data.atkUpgrades >= 0 &&
+             data.defUpgrades is int && data.defUpgrades >= 0 &&
+             data.critUpgrades is int && data.critUpgrades >= 0 &&
+             data.baseMaxHp is int && data.baseMaxHp >= 1 &&
+             data.baseMaxKi is int && data.baseMaxKi >= 1 &&
+             data.baseAtk is int && data.baseAtk >= 1 &&
+             data.baseCritPercent is int && data.baseCritPercent >= 0 && data.baseCritPercent <= 100 &&
+             data.baseDef is int && data.baseDef >= 0 &&
+             data.currentHp is int && data.currentHp >= 0 &&
+             data.currentKi is int && data.currentKi >= 0 &&
+             data.posX is number && data.posX >= 0 && data.posX <= 5000 &&
+             data.posY is number && data.posY >= 0 && data.posY <= 1000 &&
+             isValidQuestStage(data.questStage) &&
+             data.boarsKilled is int && data.boarsKilled >= 0 && data.boarsKilled <= 100 &&
+             data.houndsKilled is int && data.houndsKilled >= 0 && data.houndsKilled <= 100 &&
+             data.bossKilled is int && data.bossKilled >= 0 && data.bossKilled <= 100 &&
+             data.questMinimized is bool &&
+             data.soundEnabled is bool &&
+             data.musicEnabled is bool &&
+             data.equippedItems is map && data.equippedItems.size() <= 4 &&
+             data.bagItems is list && data.bagItems.size() <= 100 && (data.bagItems.size() == 0 || data.bagItems[0] is map) &&
+             data.skills is list && data.skills.size() <= 10 && (data.skills.size() == 0 || data.skills[0] is map);
+    }
+
+    match /users/{userId}/characters/{characterId} {
+      allow get: if isOwner(userId) && isValidId(characterId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(characterId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'cultivatorClass', 'currentMap',
+                         'level', 'exp', 'expToNext', 'linhThach', 'sucManh', 'khiVan',
+                         'hpUpgrades', 'kiUpgrades', 'atkUpgrades', 'defUpgrades', 'critUpgrades',
+                         'baseMaxHp', 'baseMaxKi', 'baseAtk', 'baseCritPercent', 'baseDef',
+                         'currentHp', 'currentKi', 'posX', 'posY',
+                         'questStage', 'boarsKilled', 'houndsKilled', 'bossKilled',
+                         'questMinimized', 'soundEnabled', 'musicEnabled',
+                         'equippedItems', 'bagItems', 'skills', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'cultivatorClass', 'currentMap',
+                         'level', 'exp', 'expToNext', 'linhThach', 'sucManh', 'khiVan',
+                         'hpUpgrades', 'kiUpgrades', 'atkUpgrades', 'defUpgrades', 'critUpgrades',
+                         'baseMaxHp', 'baseMaxKi', 'baseAtk', 'baseCritPercent', 'baseDef',
+                         'currentHp', 'currentKi', 'posX', 'posY',
+                         'questStage', 'boarsKilled', 'houndsKilled', 'bossKilled',
+                         'questMinimized', 'soundEnabled', 'musicEnabled',
+                         'equippedItems', 'bagItems', 'skills', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidCharacterSave(incoming(), userId);
+
+      // cultivatorClass, userId, and createdAt are permanently immutable once chosen!
+      allow update: if isOwner(userId) &&
+                       isValidId(characterId) &&
+                       isValidCharacterSave(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().cultivatorClass == existing().cultivatorClass &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'currentMap',
+                         'level', 'exp', 'expToNext', 'linhThach', 'sucManh', 'khiVan',
+                         'hpUpgrades', 'kiUpgrades', 'atkUpgrades', 'defUpgrades', 'critUpgrades',
+                         'baseMaxHp', 'baseMaxKi', 'baseAtk', 'baseCritPercent', 'baseDef',
+                         'currentHp', 'currentKi', 'posX', 'posY',
+                         'questStage', 'boarsKilled', 'houndsKilled', 'bossKilled',
+                         'questMinimized', 'soundEnabled', 'musicEnabled',
+                         'equippedItems', 'bagItems', 'skills', 'updatedAt'
+                       ]);
+
+      // Prevent deleting character to switch class
+      allow delete: if false;
+    }
+  }
+}

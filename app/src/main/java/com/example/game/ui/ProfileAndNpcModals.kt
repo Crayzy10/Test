@@ -110,6 +110,11 @@ fun CharacterProfileModal(
     initialTab: Int = 0,
     skills: List<SkillSlotInfo> = emptyList(),
     quest: QuestState? = null,
+    accountEmail: String? = null,
+    isSaving: Boolean = false,
+    lastSavedText: String? = null,
+    onSaveNow: (() -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onEquipItem: (GameItem) -> Unit,
     onUnequipSlot: (EquipSlot) -> Unit = {},
@@ -170,14 +175,44 @@ fun CharacterProfileModal(
                                 .border(1.5.dp, ImmortalGold, RoundedCornerShape(8.dp)),
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            Text(
-                                text = "${player.name} · ${player.cultivatorClass.displayName}",
-                                color = ImmortalGold,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "${player.name} · ${player.cultivatorClass.displayName}",
+                                    color = ImmortalGold,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Surface(
+                                    color = classAccent.copy(alpha = 0.2f),
+                                    shape = RoundedCornerShape(4.dp),
+                                    border = BorderStroke(0.6.dp, classAccent.copy(alpha = 0.6f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "Môn phái cố định",
+                                            tint = classAccent,
+                                            modifier = Modifier.size(8.dp),
+                                        )
+                                        Text(
+                                            text = "Cố định",
+                                            color = classAccent,
+                                            fontSize = 7.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = "HP ${player.currentHp}/${player.maxHp} · Đánh ${player.totalAtk} · Giáp ${player.totalDef}",
                                 color = Color(0xFFFDE68A),
@@ -302,35 +337,103 @@ fun CharacterProfileModal(
 
                 Spacer(modifier = Modifier.height(5.dp))
 
-                // 4. Compact Bottom Currency Strip (like NRO bottom bar)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF07101F))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Linh Thạch: ${formatVN(player.linhThach.toLong())}",
-                        color = ImmortalGold,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = "Khí Vận: ${formatVN(player.khiVan)}",
-                        color = Color(0xFF34D399),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = "SM: ${formatVN(player.sucManh)}",
-                        color = SpiritCyan,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                // 4. Compact Bottom Currency + Cloud Save / Account Strip
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF07101F))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Linh Thạch: ${formatVN(player.linhThach.toLong())}",
+                            color = ImmortalGold,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = "Khí Vận: ${formatVN(player.khiVan)}",
+                            color = Color(0xFF34D399),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = "SM: ${formatVN(player.sucManh)}",
+                            color = SpiritCyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+
+                    if (onSaveNow != null || onSignOut != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0A1426))
+                                .border(0.8.dp, SpiritCyan.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = buildString {
+                                    if (!accountEmail.isNullOrBlank()) {
+                                        append(accountEmail)
+                                        append(" · ")
+                                    }
+                                    append(if (isSaving) "Đang lưu..." else lastSavedText ?: "Tự động lưu")
+                                },
+                                color = TextSecondary,
+                                fontSize = 8.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (onSaveNow != null) {
+                                    Surface(
+                                        color = Color(0xFF15803D),
+                                        shape = RoundedCornerShape(5.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .clickable(enabled = !isSaving, onClick = onSaveNow)
+                                            .testTag("save_now_button"),
+                                    ) {
+                                        Text(
+                                            text = "Lưu ngay",
+                                            color = Color.White,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                                if (onSignOut != null) {
+                                    Surface(
+                                        color = Color(0xFF334155),
+                                        shape = RoundedCornerShape(5.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .clickable(onClick = onSignOut)
+                                            .testTag("sign_out_button"),
+                                    ) {
+                                        Text(
+                                            text = "Đăng xuất",
+                                            color = Color(0xFFFCA5A5),
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

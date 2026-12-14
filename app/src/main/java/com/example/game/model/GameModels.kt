@@ -436,4 +436,9 @@ data class GameUiState(
     val nearShrine: Boolean = false,
     val soundEnabled: Boolean = true,
     val musicEnabled: Boolean = true,
+    val isLoadingSave: Boolean = false,
+    val saveLoadError: String? = null,
+    val isSaving: Boolean = false,
+    val lastSavedText: String? = null,
+    val accountEmail: String? = null,
 )

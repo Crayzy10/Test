@@ -3,12 +3,15 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.example.game.GameViewModel
+import com.example.game.ui.AuthScreen
+import com.example.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -22,7 +25,7 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @get:Rule
-    val composeTestRule = createAndroidComposeRule<MainActivity>()
+    val composeTestRule = createComposeRule()
 
     @Before
     fun setupClock() {
@@ -43,11 +46,29 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun authScreenShowsGoogleSignInButton() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                AuthScreen(onAuthSuccess = {})
+            }
+        }
+        pumpUi()
+        composeTestRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
+    }
+
+    @Test
     fun classSelectionAndHudControlsFlow() {
+        val vm = GameViewModel()
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                TienKiemKyApp(gameViewModel = vm)
+            }
+        }
         pumpUi()
 
         composeTestRule.onNodeWithTag("select_kiem_tu").assertIsDisplayed()
         composeTestRule.onNodeWithTag("select_ma_tu").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("class_lock_notice").assertIsDisplayed()
         pumpUi()
 
         composeTestRule.onNodeWithTag("start_game_button").assertIsDisplayed().performClick()
@@ -75,6 +96,12 @@ class ExampleRobolectricTest {
 
     @Test
     fun collapsibleQuestProfileTabsAndMapSwitchFlow() {
+        val vm = GameViewModel()
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                TienKiemKyApp(gameViewModel = vm)
+            }
+        }
         pumpUi()
         composeTestRule.onNodeWithTag("start_game_button").performClick()
         pumpUi()
@@ -88,10 +115,11 @@ class ExampleRobolectricTest {
         pumpUi(12)
         composeTestRule.onNodeWithText("Nói chuyện với Sư Phụ", substring = true).assertIsDisplayed()
 
-        // Open Profile Modal and verify all 5 base stats, Sức Mạnh & equipment slots
+        // Open Profile Modal and verify all 5 base stats, locked class badge & equipment slots
         composeTestRule.onNodeWithTag("open_profile_button").performClick()
         pumpUi(20)
         composeTestRule.onNodeWithTag("profile_modal").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cố định").assertIsDisplayed()
         composeTestRule.onNodeWithText("CHỈ SỐ NHÂN VẬT").assertIsDisplayed()
         composeTestRule.onAllNodesWithText("500 / 500").assertCountEquals(2)
         composeTestRule.onNodeWithText("Sức Đánh").assertIsDisplayed()
