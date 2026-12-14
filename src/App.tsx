@@ -10,6 +10,11 @@ import {
   NpcQuestDialogModal,
 } from './components/ProfileAndNpcModals';
 import { auth, testFirestoreConnection } from './game/firebase';
+import {
+  getLocalCharacterSummary,
+  isOfflineSessionActive,
+  setOfflineSessionActive,
+} from './game/GameSaveRepository';
 import { useGameEngine } from './game/useGameEngine';
 
 interface GameSessionProps {
@@ -58,11 +63,17 @@ const GameSession: React.FC<GameSessionProps> = ({
     toggleSound,
     toggleMusic,
     saveNow,
+    flushSaveBeforeExit,
   } = useGameEngine({
     currentUserId: uid,
     accountEmail: email,
     isOfflineMode,
   });
+
+  const handleExitSession = async () => {
+    await flushSaveBeforeExit();
+    onSignOut();
+  };
 
   if (uiState.isLoadingSave || uiState.saveLoadError) {
     return (
@@ -70,7 +81,7 @@ const GameSession: React.FC<GameSessionProps> = ({
         message="Đang tải dữ liệu nhân vật từ đám mây..."
         errorMessage={uiState.saveLoadError}
         onRetry={() => void retryLoadSavedCharacter()}
-        onSignOut={onSignOut}
+        onSignOut={() => void handleExitSession()}
       />
     );
   }
@@ -87,7 +98,7 @@ const GameSession: React.FC<GameSessionProps> = ({
         onNameChange={setDraftName}
         onToggleSound={toggleSound}
         onStartGame={confirmClassAndStart}
-        onClose={onSignOut}
+        onClose={() => void handleExitSession()}
       />
     );
   }
@@ -131,7 +142,7 @@ const GameSession: React.FC<GameSessionProps> = ({
           lastSavedText={uiState.lastSavedText}
           onDismiss={closeProfile}
           onSaveNow={saveNow}
-          onSignOut={onSignOut}
+          onSignOut={() => void handleExitSession()}
           onEquipItem={equipItem}
           onUnequipSlot={unequipSlot}
           onDiscardItem={discardBagItem}
@@ -155,7 +166,9 @@ const GameSession: React.FC<GameSessionProps> = ({
 export const App: React.FC = () => {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [isOfflineMode, setIsOfflineMode] = useState(false);
+  const [isOfflineMode, setIsOfflineMode] = useState(
+    () => isOfflineSessionActive() && Boolean(getLocalCharacterSummary())
+  );
 
   useEffect(() => {
     void testFirestoreConnection();
@@ -163,13 +176,20 @@ export const App: React.FC = () => {
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
+        setOfflineSessionActive(false);
         setIsOfflineMode(false);
       }
     });
     return () => unsub();
   }, []);
 
+  const handlePlayOffline = () => {
+    setOfflineSessionActive(true);
+    setIsOfflineMode(true);
+  };
+
   const handleSignOut = async () => {
+    setOfflineSessionActive(false);
     setIsOfflineMode(false);
     if (user) {
       try {
@@ -192,7 +212,7 @@ export const App: React.FC = () => {
   if (!user && !isOfflineMode) {
     return (
       <ErrorBoundary>
-        <AuthScreen onPlayOffline={() => setIsOfflineMode(true)} />
+        <AuthScreen onPlayOffline={handlePlayOffline} />
       </ErrorBoundary>
     );
   }

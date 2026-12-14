@@ -4,6 +4,7 @@ import {
   GameSaveRepository,
   loadLocalCharacter,
   saveLocalCharacter,
+  serializeLoadedToLocal,
 } from './GameSaveRepository';
 import { GameSoundEngine, SoundEffect } from './GameSoundEngine';
 import {
@@ -489,7 +490,18 @@ export function useGameEngine(params: {
   }));
 
   const uiStateRef = useRef<GameUiState>(uiState);
-  uiStateRef.current = uiState;
+
+  const commitUiState = useCallback(
+    (updater: GameUiState | ((prev: GameUiState) => GameUiState)) => {
+      const next =
+        typeof updater === 'function'
+          ? (updater as (prev: GameUiState) => GameUiState)(uiStateRef.current)
+          : updater;
+      uiStateRef.current = next;
+      setUiState(next);
+    },
+    []
+  );
 
   const worldRef = useRef<WorldRenderState>({
     currentMap: GameMapId.TIEN_GIA,
@@ -522,8 +534,11 @@ export function useGameEngine(params: {
     attackComboToggle: false,
     regenAccumulatorMs: 0,
     periodicSaveAccumulatorMs: 0,
+    lastLocalSyncAtMs: 0,
     hasUnsavedChanges: false,
     isSavingLock: false,
+    pendingSaveAfterLock: false,
+    pendingInitialCreate: false,
     skillCooldownsMs: [0, 0, 0, 0],
     monsters: [] as MonsterEntity[],
     projectiles: [] as ProjectileEffect[],
@@ -544,10 +559,13 @@ export function useGameEngine(params: {
     repoRef.current = new GameSaveRepository();
   }
 
-  const showBanner = useCallback((message: string, durationMs = 3600) => {
-    simRef.current.bannerClearAtMs = Date.now() + durationMs;
-    setUiState((prev) => ({ ...prev, bannerMessage: message }));
-  }, []);
+  const showBanner = useCallback(
+    (message: string, durationMs = 3600) => {
+      simRef.current.bannerClearAtMs = Date.now() + durationMs;
+      commitUiState((prev) => ({ ...prev, bannerMessage: message }));
+    },
+    [commitUiState]
+  );
 
   const spawnQiBurst = useCallback((x: number, y: number, count: number, color: string) => {
     const sim = simRef.current;
@@ -578,19 +596,28 @@ export function useGameEngine(params: {
         player: worldRef.current.player,
       };
 
+      // Always write synchronous local backup/mirror immediately so exiting never resets progress
+      saveLocalCharacter(snapshot, isOfflineMode ? null : currentUserId, !isOfflineMode);
+      simRef.current.lastLocalSyncAtMs = Date.now();
+
       if (isOfflineMode || !currentUserId || !repoRef.current) {
-        saveLocalCharacter(snapshot);
         simRef.current.hasUnsavedChanges = false;
-        setUiState((prev) => ({ ...prev, lastSavedText: 'Đã lưu cục bộ' }));
+        commitUiState((prev) => ({ ...prev, lastSavedText: 'Đã lưu cục bộ' }));
         if (notifyOnSuccess) {
           showBanner('Đã lưu tiến trình vào trình duyệt (chế độ cục bộ)!');
         }
         return;
       }
 
-      if (simRef.current.isSavingLock) return;
+      if (simRef.current.isSavingLock) {
+        simRef.current.pendingSaveAfterLock = true;
+        if (isInitialCreate) {
+          simRef.current.pendingInitialCreate = true;
+        }
+        return;
+      }
       simRef.current.isSavingLock = true;
-      setUiState((prev) => ({ ...prev, isSaving: true }));
+      commitUiState((prev) => ({ ...prev, isSaving: true }));
 
       try {
         if (isInitialCreate) {
@@ -598,8 +625,11 @@ export function useGameEngine(params: {
         } else {
           await repoRef.current.saveProgress(currentUserId, snapshot);
         }
-        simRef.current.hasUnsavedChanges = false;
-        setUiState((prev) => ({
+        if (!simRef.current.pendingSaveAfterLock) {
+          saveLocalCharacter(snapshot, currentUserId, false);
+          simRef.current.hasUnsavedChanges = false;
+        }
+        commitUiState((prev) => ({
           ...prev,
           isSaving: false,
           lastSavedText: 'Đã lưu Cloud',
@@ -608,142 +638,52 @@ export function useGameEngine(params: {
           showBanner('Đã lưu tiến trình nhân vật lên đám mây!');
         }
       } catch {
-        setUiState((prev) => ({
+        commitUiState((prev) => ({
           ...prev,
           isSaving: false,
           lastSavedText: 'Chờ đồng bộ...',
         }));
       } finally {
         simRef.current.isSavingLock = false;
+        if (simRef.current.pendingSaveAfterLock) {
+          const queuedInitial = simRef.current.pendingInitialCreate;
+          simRef.current.pendingSaveAfterLock = false;
+          simRef.current.pendingInitialCreate = false;
+          void performSave(queuedInitial, false);
+        }
       }
     },
-    [currentUserId, isOfflineMode, showBanner]
+    [commitUiState, currentUserId, isOfflineMode, showBanner]
   );
 
   const markDirtyAndSave = useCallback(
     (immediate = false) => {
-      if (!uiStateRef.current.hasSelectedClass) return;
+      const hud = uiStateRef.current;
+      if (!hud.hasSelectedClass) return;
       simRef.current.hasUnsavedChanges = true;
+      const snapshot: GameUiState = {
+        ...hud,
+        currentMap: worldRef.current.currentMap,
+        player: worldRef.current.player,
+      };
+      saveLocalCharacter(snapshot, isOfflineMode ? null : currentUserId, !isOfflineMode);
+      simRef.current.lastLocalSyncAtMs = Date.now();
       if (immediate) {
         void performSave(false, false);
       }
     },
-    [performSave]
+    [currentUserId, isOfflineMode, performSave]
   );
 
-  const loadSaved = useCallback(async () => {
-    const sound = soundRef.current!;
-    const sim = simRef.current;
-
-    if (isOfflineMode || !currentUserId) {
-      const local = loadLocalCharacter();
-      if (!local) {
-        setUiState((prev) => ({
-          ...prev,
-          isLoadingSave: false,
-          saveLoadError: null,
-          hasSelectedClass: false,
-          accountEmail: null,
-        }));
-        return;
-      }
-      const baseSkills = skillsForClass(local.player.cultivatorClass);
-      const savedById = new Map(local.skillProgress.map((s) => [s.id, s]));
-      const restoredSkills = baseSkills.map((base) => {
-        const saved = savedById.get(base.id);
-        return saved
-          ? {
-              ...base,
-              isLocked: saved.locked,
-              level: saved.level,
-              damagePercent: saved.damagePercent,
-              masteryPercent: saved.masteryPercent,
-              unlockHint: saved.unlockHint.trim() ? saved.unlockHint : base.unlockHint,
-            }
-          : base;
-      });
-      sim.monsters = createInitialMonsters();
-      sim.projectiles = [];
-      sim.enemyProjectiles = [];
-      sim.slashes = [];
-      sim.skillBursts = [];
-      sim.particles = [];
-      sim.floatingTexts = [];
-      sim.skillCooldownsMs = [0, 0, 0, 0];
-
-      const mapWidth = GAME_MAP_INFO[local.currentMap].worldWidth;
-      const camX = Math.min(
-        Math.max(0, mapWidth - sim.viewportWidthPx),
-        Math.max(0, local.player.x - sim.viewportWidthPx * 0.42)
-      );
-
-      sound.sfxEnabled = local.soundEnabled;
-      sound.bgmEnabled = local.musicEnabled;
-      if (local.musicEnabled) sound.startBgm();
-
-      sim.bannerClearAtMs = Date.now() + 4500;
-      worldRef.current = {
-        currentMap: local.currentMap,
-        player: local.player,
-        cameraX: camX,
-        animTimeSec: 0,
-        questActionable: isQuestActionableTurnIn(local.quest.stage),
-        monsters: sim.monsters,
-        projectiles: [],
-        enemyProjectiles: [],
-        slashEffects: [],
-        skillBursts: [],
-        particles: [],
-        floatingTexts: [],
-        shieldActive: local.player.shieldBuffMs > 0,
-      };
-      setUiState((prev) => ({
-        ...prev,
-        hasSelectedClass: true,
-        selectedDraftClass: local.player.cultivatorClass,
-        selectedDraftGender: local.player.gender,
-        draftCharacterName: local.player.name,
-        currentMap: local.currentMap,
-        player: local.player,
-        quest: local.quest,
-        lockedSkills: restoredSkills,
-        skill1CooldownMs: 0,
-        skillCooldownsMs: [0, 0, 0, 0],
-        soundEnabled: local.soundEnabled,
-        musicEnabled: local.musicEnabled,
-        isLoadingSave: false,
-        saveLoadError: null,
-        lastSavedText: 'Dữ liệu cục bộ',
-        accountEmail: null,
-        bannerMessage: `Chào mừng ${local.player.name} (${CULTIVATOR_CLASS_INFO[local.player.cultivatorClass].displayName}) trở lại!`,
-      }));
-      return;
-    }
-
-    if (!repoRef.current) {
-      repoRef.current = new GameSaveRepository();
-    }
-
-    setUiState((prev) => ({
-      ...prev,
-      isLoadingSave: true,
-      saveLoadError: null,
-      accountEmail,
-    }));
-
-    try {
-      const loaded = await repoRef.current.loadCharacter(currentUserId);
-      if (!loaded) {
-        setUiState((prev) => ({
-          ...prev,
-          isLoadingSave: false,
-          saveLoadError: null,
-          hasSelectedClass: false,
-          accountEmail,
-        }));
-        return;
-      }
-
+  const applyLoadedCharacter = useCallback(
+    (
+      loaded: NonNullable<ReturnType<typeof loadLocalCharacter>>,
+      email: string | null,
+      savedStatusText: string,
+      hasUnsaved: boolean
+    ) => {
+      const sound = soundRef.current!;
+      const sim = simRef.current;
       const baseSkills = skillsForClass(loaded.player.cultivatorClass);
       const savedById = new Map(loaded.skillProgress.map((s) => [s.id, s]));
       const restoredSkills = baseSkills.map((base) => {
@@ -780,7 +720,8 @@ export function useGameEngine(params: {
       if (loaded.musicEnabled) sound.startBgm();
 
       sim.bannerClearAtMs = Date.now() + 4500;
-      sim.hasUnsavedChanges = false;
+      sim.hasUnsavedChanges = hasUnsaved;
+      sim.lastLocalSyncAtMs = Date.now();
       worldRef.current = {
         currentMap: loaded.currentMap,
         player: loaded.player,
@@ -796,7 +737,7 @@ export function useGameEngine(params: {
         floatingTexts: [],
         shieldActive: loaded.player.shieldBuffMs > 0,
       };
-      setUiState((prev) => ({
+      commitUiState((prev) => ({
         ...prev,
         hasSelectedClass: true,
         selectedDraftClass: loaded.player.cultivatorClass,
@@ -812,50 +753,145 @@ export function useGameEngine(params: {
         musicEnabled: loaded.musicEnabled,
         isLoadingSave: false,
         saveLoadError: null,
-        lastSavedText: 'Đã đồng bộ dữ liệu',
-        accountEmail,
+        lastSavedText: savedStatusText,
+        accountEmail: email,
         bannerMessage: `Chào mừng ${loaded.player.name} (${CULTIVATOR_CLASS_INFO[loaded.player.cultivatorClass].displayName}) trở lại!`,
       }));
+    },
+    [commitUiState]
+  );
+
+  const loadSaved = useCallback(async () => {
+    if (isOfflineMode || !currentUserId) {
+      const local = loadLocalCharacter(null);
+      if (!local) {
+        commitUiState((prev) => ({
+          ...prev,
+          isLoadingSave: false,
+          saveLoadError: null,
+          hasSelectedClass: false,
+          accountEmail: null,
+        }));
+        return;
+      }
+      applyLoadedCharacter(local, null, 'Dữ liệu cục bộ', false);
+      return;
+    }
+
+    if (!repoRef.current) {
+      repoRef.current = new GameSaveRepository();
+    }
+
+    commitUiState((prev) => ({
+      ...prev,
+      isLoadingSave: true,
+      saveLoadError: null,
+      accountEmail,
+    }));
+
+    const localMirror = loadLocalCharacter(currentUserId);
+
+    try {
+      const cloud = await repoRef.current.loadCharacter(currentUserId);
+
+      if (!cloud) {
+        if (localMirror && localMirror.pendingCloudSync) {
+          applyLoadedCharacter(localMirror, accountEmail, 'Đang đồng bộ lên Cloud...', true);
+          void performSave(true, false);
+          return;
+        }
+        commitUiState((prev) => ({
+          ...prev,
+          isLoadingSave: false,
+          saveLoadError: null,
+          hasSelectedClass: false,
+          accountEmail,
+        }));
+        return;
+      }
+
+      if (
+        localMirror &&
+        localMirror.pendingCloudSync &&
+        localMirror.updatedAtMs >= cloud.updatedAtMs
+      ) {
+        applyLoadedCharacter(localMirror, accountEmail, 'Đang đồng bộ lên Cloud...', true);
+        void performSave(false, false);
+        return;
+      }
+
+      serializeLoadedToLocal(cloud, currentUserId, false);
+      applyLoadedCharacter(cloud, accountEmail, 'Đã đồng bộ dữ liệu', false);
     } catch (err) {
-      setUiState((prev) => ({
+      if (localMirror) {
+        applyLoadedCharacter(
+          localMirror,
+          accountEmail,
+          'Bản lưu cục bộ (chờ đồng bộ)',
+          true
+        );
+        return;
+      }
+      commitUiState((prev) => ({
         ...prev,
         isLoadingSave: false,
         saveLoadError: err instanceof Error ? err.message : 'Không thể tải dữ liệu lưu trữ.',
       }));
     }
-  }, [accountEmail, currentUserId, isOfflineMode]);
+  }, [accountEmail, applyLoadedCharacter, commitUiState, currentUserId, isOfflineMode, performSave]);
 
   useEffect(() => {
     void loadSaved();
   }, [loadSaved]);
 
-  // Visibility & unload save
+  const flushSaveBeforeExit = useCallback(async () => {
+    const hud = uiStateRef.current;
+    if (!hud.hasSelectedClass) return;
+    const snapshot: GameUiState = {
+      ...hud,
+      currentMap: worldRef.current.currentMap,
+      player: worldRef.current.player,
+    };
+    saveLocalCharacter(snapshot, isOfflineMode ? null : currentUserId, !isOfflineMode);
+    simRef.current.lastLocalSyncAtMs = Date.now();
+    await performSave(false, false);
+  }, [currentUserId, isOfflineMode, performSave]);
+
+  // Visibility, pagehide & unload save
   useEffect(() => {
+    const syncSnapshotNow = (attemptCloudSync: boolean) => {
+      const hud = uiStateRef.current;
+      if (!hud.hasSelectedClass) return;
+      const snapshot: GameUiState = {
+        ...hud,
+        currentMap: worldRef.current.currentMap,
+        player: worldRef.current.player,
+      };
+      saveLocalCharacter(snapshot, isOfflineMode ? null : currentUserId, !isOfflineMode);
+      simRef.current.lastLocalSyncAtMs = Date.now();
+      if (attemptCloudSync) {
+        void performSave(false, false);
+      }
+    };
+
     const handleVisibility = () => {
       if (document.hidden) {
         soundRef.current?.onPause();
-        if (uiStateRef.current.hasSelectedClass && simRef.current.hasUnsavedChanges) {
-          void performSave(false, false);
-        }
+        syncSnapshotNow(simRef.current.hasUnsavedChanges);
       } else {
         soundRef.current?.onResume();
       }
     };
     const handleUnload = () => {
-      if (uiStateRef.current.hasSelectedClass && simRef.current.hasUnsavedChanges) {
-        if (isOfflineMode || !currentUserId) {
-          saveLocalCharacter({
-            ...uiStateRef.current,
-            currentMap: worldRef.current.currentMap,
-            player: worldRef.current.player,
-          });
-        }
-      }
+      syncSnapshotNow(simRef.current.hasUnsavedChanges);
     };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleUnload);
     window.addEventListener('beforeunload', handleUnload);
     return () => {
+      syncSnapshotNow(simRef.current.hasUnsavedChanges);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleUnload);
       window.removeEventListener('beforeunload', handleUnload);
       soundRef.current?.release();
     };
@@ -1036,22 +1072,31 @@ export function useGameEngine(params: {
     }
   }, []);
 
-  const setDraftClass = useCallback((c: CultivatorClass) => {
-    if (uiStateRef.current.hasSelectedClass) return;
-    soundRef.current?.play(SoundEffect.UI_CLICK);
-    setUiState((prev) => ({ ...prev, selectedDraftClass: c }));
-  }, []);
+  const setDraftClass = useCallback(
+    (c: CultivatorClass) => {
+      if (uiStateRef.current.hasSelectedClass) return;
+      soundRef.current?.play(SoundEffect.UI_CLICK);
+      commitUiState((prev) => ({ ...prev, selectedDraftClass: c }));
+    },
+    [commitUiState]
+  );
 
-  const setDraftGender = useCallback((g: CharacterGender) => {
-    if (uiStateRef.current.hasSelectedClass) return;
-    soundRef.current?.play(SoundEffect.UI_CLICK);
-    setUiState((prev) => ({ ...prev, selectedDraftGender: g }));
-  }, []);
+  const setDraftGender = useCallback(
+    (g: CharacterGender) => {
+      if (uiStateRef.current.hasSelectedClass) return;
+      soundRef.current?.play(SoundEffect.UI_CLICK);
+      commitUiState((prev) => ({ ...prev, selectedDraftGender: g }));
+    },
+    [commitUiState]
+  );
 
-  const setDraftName = useCallback((name: string) => {
-    if (uiStateRef.current.hasSelectedClass) return;
-    setUiState((prev) => ({ ...prev, draftCharacterName: name.slice(0, 18) }));
-  }, []);
+  const setDraftName = useCallback(
+    (name: string) => {
+      if (uiStateRef.current.hasSelectedClass) return;
+      commitUiState((prev) => ({ ...prev, draftCharacterName: name.slice(0, 18) }));
+    },
+    [commitUiState]
+  );
 
   const confirmClassAndStart = useCallback(
     (chosenClass: CultivatorClass) => {
@@ -1198,11 +1243,16 @@ export function useGameEngine(params: {
         lastSavedText: currentUserId && !isOfflineMode ? 'Đang lưu...' : 'Chế độ cục bộ',
         bannerMessage: `Chào mừng ${chosenName} đến Tiên Gia! Môn phái ${CULTIVATOR_CLASS_INFO[chosenClass].displayName} đã được khóa cố định.`,
       };
-      uiStateRef.current = nextUiState;
-      setUiState(nextUiState);
+      commitUiState(nextUiState);
+      saveLocalCharacter(
+        nextUiState,
+        isOfflineMode ? null : currentUserId,
+        !isOfflineMode
+      );
+      simRef.current.lastLocalSyncAtMs = Date.now();
       void performSave(true, false);
     },
-    [currentUserId, isOfflineMode, performSave, showBanner]
+    [commitUiState, currentUserId, isOfflineMode, performSave, showBanner]
   );
 
   const setMoveLeft = useCallback((held: boolean) => {
@@ -1228,9 +1278,9 @@ export function useGameEngine(params: {
       };
       spawnQiBurst(p.x, 8, 8, theme.particle);
       worldRef.current.player = boosted;
-      setUiState((prev) => ({ ...prev, player: boosted }));
+      commitUiState((prev) => ({ ...prev, player: boosted }));
     }
-  }, [spawnQiBurst]);
+  }, [commitUiState, spawnQiBurst]);
 
   const setFlyHeld = useCallback(
     (held: boolean) => {
@@ -1351,12 +1401,12 @@ export function useGameEngine(params: {
 
     world.player = updatedPlayer;
     world.monsters = sim.monsters;
-    setUiState((prev) => ({
+    commitUiState((prev) => ({
       ...prev,
       player: updatedPlayer,
       quest,
     }));
-  }, [applyPlayerHitInRadius, spawnQiBurst]);
+  }, [applyPlayerHitInRadius, commitUiState, spawnQiBurst]);
 
   const onLockedSkillClicked = useCallback(
     (skill: SkillSlotInfo) => {
@@ -1431,14 +1481,14 @@ export function useGameEngine(params: {
     );
 
     world.player = updatedPlayer;
-    setUiState((prev) => ({
+    commitUiState((prev) => ({
       ...prev,
       player: updatedPlayer,
       lockedSkills: updatedSkills,
       skill1CooldownMs: sim.skillCooldownsMs[0],
       skillCooldownsMs: [...sim.skillCooldownsMs],
     }));
-  }, [showBanner, spawnQiBurst]);
+  }, [commitUiState, showBanner, spawnQiBurst]);
 
   const useSkillSlot = useCallback(
     (slotIndex: number) => {
@@ -1576,7 +1626,7 @@ export function useGameEngine(params: {
       world.player = player;
       world.monsters = sim.monsters;
       world.shieldActive = player.shieldBuffMs > 0;
-      setUiState((prev) => ({
+      commitUiState((prev) => ({
         ...prev,
         player,
         quest,
@@ -1584,7 +1634,7 @@ export function useGameEngine(params: {
         skillCooldownsMs: [...sim.skillCooldownsMs],
       }));
     },
-    [applyPlayerHitInRadius, onLockedSkillClicked, showBanner, spawnQiBurst, useSkill1]
+    [applyPlayerHitInRadius, commitUiState, onLockedSkillClicked, showBanner, spawnQiBurst, useSkill1]
   );
 
   const learnOrUpgradeSkill = useCallback(
@@ -1628,7 +1678,7 @@ export function useGameEngine(params: {
       const updatedPlayer: PlayerState = { ...player, khiVan: player.khiVan - cost };
 
       worldRef.current.player = updatedPlayer;
-      setUiState((prev) => ({
+      commitUiState((prev) => ({
         ...prev,
         player: updatedPlayer,
         lockedSkills: updatedSkills,
@@ -1640,36 +1690,39 @@ export function useGameEngine(params: {
       );
       markDirtyAndSave(true);
     },
-    [markDirtyAndSave, showBanner]
+    [commitUiState, markDirtyAndSave, showBanner]
   );
 
   const toggleQuestMinimized = useCallback(() => {
     soundRef.current?.play(SoundEffect.UI_CLICK);
-    setUiState((prev) => ({
+    commitUiState((prev) => ({
       ...prev,
       quest: { ...prev.quest, isMinimized: !prev.quest.isMinimized },
     }));
     markDirtyAndSave(false);
-  }, [markDirtyAndSave]);
+  }, [commitUiState, markDirtyAndSave]);
 
-  const openProfile = useCallback((initialTab = 0) => {
-    soundRef.current?.play(SoundEffect.UI_CLICK);
-    simRef.current.moveLeftHeld = false;
-    simRef.current.moveRightHeld = false;
-    simRef.current.flyHeld = false;
-    const p = worldRef.current.player;
-    setUiState((prev) => ({
-      ...prev,
-      showProfileModal: true,
-      profileInitialTab: Math.min(4, Math.max(0, initialTab)),
-      player: p,
-    }));
-  }, []);
+  const openProfile = useCallback(
+    (initialTab = 0) => {
+      soundRef.current?.play(SoundEffect.UI_CLICK);
+      simRef.current.moveLeftHeld = false;
+      simRef.current.moveRightHeld = false;
+      simRef.current.flyHeld = false;
+      const p = worldRef.current.player;
+      commitUiState((prev) => ({
+        ...prev,
+        showProfileModal: true,
+        profileInitialTab: Math.min(4, Math.max(0, initialTab)),
+        player: p,
+      }));
+    },
+    [commitUiState]
+  );
 
   const closeProfile = useCallback(() => {
     soundRef.current?.play(SoundEffect.UI_CLICK);
-    setUiState((prev) => ({ ...prev, showProfileModal: false }));
-  }, []);
+    commitUiState((prev) => ({ ...prev, showProfileModal: false }));
+  }, [commitUiState]);
 
   const upgradeStat = useCallback(
     (statType: StatUpgradeType, times = 1) => {
@@ -1747,11 +1800,11 @@ export function useGameEngine(params: {
 
       soundRef.current?.play(SoundEffect.UPGRADE);
       worldRef.current.player = updatedPlayer;
-      setUiState((prev) => ({ ...prev, player: updatedPlayer }));
+      commitUiState((prev) => ({ ...prev, player: updatedPlayer }));
       showBanner(`Đã nâng ${meta.label} (+${actualAdded})!`);
       markDirtyAndSave(true);
     },
-    [markDirtyAndSave, showBanner]
+    [commitUiState, markDirtyAndSave, showBanner]
   );
 
   const switchMap = useCallback(
@@ -1805,7 +1858,7 @@ export function useGameEngine(params: {
         slashEffects: [],
         particles: [],
       };
-      setUiState((prev) => ({
+      commitUiState((prev) => ({
         ...prev,
         currentMap: targetMap,
         player: movedPlayer,
@@ -1814,7 +1867,7 @@ export function useGameEngine(params: {
       showBanner(`Đã dịch chuyển đến ${GAME_MAP_INFO[targetMap].mapName}`);
       markDirtyAndSave(true);
     },
-    [markDirtyAndSave, showBanner]
+    [commitUiState, markDirtyAndSave, showBanner]
   );
 
   const healAtShrine = useCallback(() => {
@@ -1839,15 +1892,15 @@ export function useGameEngine(params: {
     });
     spawnQiBurst(p.x, p.y + 40, 12, '#34d399');
     worldRef.current.player = healedPlayer;
-    setUiState((prev) => ({ ...prev, player: healedPlayer }));
+    commitUiState((prev) => ({ ...prev, player: healedPlayer }));
     showBanner('Tiên Tuyền linh khí đã hồi đầy Máu và Linh Khí!');
-  }, [showBanner, spawnQiBurst]);
+  }, [commitUiState, showBanner, spawnQiBurst]);
 
   const openNpcDialog = useCallback(() => {
     simRef.current.moveLeftHeld = false;
     simRef.current.moveRightHeld = false;
     simRef.current.flyHeld = false;
-    setUiState((prev) => {
+    commitUiState((prev) => {
       const quest = prev.quest;
       const derived = getPlayerDerivedStats(prev.player);
       let message = '';
@@ -1903,10 +1956,10 @@ export function useGameEngine(params: {
         },
       };
     });
-  }, []);
+  }, [commitUiState]);
 
   const confirmNpcDialogAction = useCallback(() => {
-    setUiState((prev) => {
+    commitUiState((prev) => {
       const quest = prev.quest;
       const derived = getPlayerDerivedStats(worldRef.current.player);
       let player: PlayerState = {
@@ -1983,11 +2036,11 @@ export function useGameEngine(params: {
       };
     });
     markDirtyAndSave(true);
-  }, [markDirtyAndSave]);
+  }, [commitUiState, markDirtyAndSave]);
 
   const dismissNpcDialog = useCallback(() => {
-    setUiState((prev) => ({ ...prev, npcDialog: null }));
-  }, []);
+    commitUiState((prev) => ({ ...prev, npcDialog: null }));
+  }, [commitUiState]);
 
   const interactNearest = useCallback(() => {
     const hud = uiStateRef.current;
@@ -2033,11 +2086,11 @@ export function useGameEngine(params: {
       };
       soundRef.current?.play(SoundEffect.EQUIP);
       worldRef.current.player = updatedPlayer;
-      setUiState((prev) => ({ ...prev, player: updatedPlayer }));
+      commitUiState((prev) => ({ ...prev, player: updatedPlayer }));
       showBanner(`Đã trang bị ${bagItem.name}`);
       markDirtyAndSave(true);
     },
-    [markDirtyAndSave, showBanner]
+    [commitUiState, markDirtyAndSave, showBanner]
   );
 
   const unequipSlot = useCallback(
@@ -2060,11 +2113,11 @@ export function useGameEngine(params: {
       };
       soundRef.current?.play(SoundEffect.EQUIP);
       worldRef.current.player = updatedPlayer;
-      setUiState((prev) => ({ ...prev, player: updatedPlayer }));
+      commitUiState((prev) => ({ ...prev, player: updatedPlayer }));
       showBanner(`Đã tháo ${existing.name} vào Hành Trang`);
       markDirtyAndSave(true);
     },
-    [markDirtyAndSave, showBanner]
+    [commitUiState, markDirtyAndSave, showBanner]
   );
 
   const discardBagItem = useCallback(
@@ -2081,11 +2134,11 @@ export function useGameEngine(params: {
       const updatedPlayer: PlayerState = { ...p, bagItems: newBag };
       soundRef.current?.play(SoundEffect.UI_CLICK);
       worldRef.current.player = updatedPlayer;
-      setUiState((prev) => ({ ...prev, player: updatedPlayer }));
+      commitUiState((prev) => ({ ...prev, player: updatedPlayer }));
       showBanner(`Đã bỏ ${item.name} khỏi Hành Trang`);
       markDirtyAndSave(true);
     },
-    [markDirtyAndSave, showBanner]
+    [commitUiState, markDirtyAndSave, showBanner]
   );
 
   const useConsumable = useCallback(
@@ -2117,10 +2170,10 @@ export function useGameEngine(params: {
         maxAgeMs: 950,
       });
       worldRef.current.player = updatedPlayer;
-      setUiState((prev) => ({ ...prev, player: updatedPlayer }));
+      commitUiState((prev) => ({ ...prev, player: updatedPlayer }));
       markDirtyAndSave(true);
     },
-    [markDirtyAndSave]
+    [commitUiState, markDirtyAndSave]
   );
 
   const useQuickPotion = useCallback(() => {
@@ -2136,19 +2189,19 @@ export function useGameEngine(params: {
     const sound = soundRef.current!;
     const next = !uiStateRef.current.soundEnabled;
     sound.sfxEnabled = next;
-    setUiState((prev) => ({ ...prev, soundEnabled: next }));
+    commitUiState((prev) => ({ ...prev, soundEnabled: next }));
     if (next) sound.play(SoundEffect.UI_CLICK);
     markDirtyAndSave(true);
-  }, [markDirtyAndSave]);
+  }, [commitUiState, markDirtyAndSave]);
 
   const toggleMusic = useCallback(() => {
     const sound = soundRef.current!;
     const next = !uiStateRef.current.musicEnabled;
     sound.bgmEnabled = next;
     sound.play(SoundEffect.UI_CLICK);
-    setUiState((prev) => ({ ...prev, musicEnabled: next }));
+    commitUiState((prev) => ({ ...prev, musicEnabled: next }));
     markDirtyAndSave(true);
-  }, [markDirtyAndSave]);
+  }, [commitUiState, markDirtyAndSave]);
 
   const saveNow = useCallback(() => {
     if (!uiStateRef.current.hasSelectedClass) return;
@@ -2168,7 +2221,7 @@ export function useGameEngine(params: {
 
       if (hud.showProfileModal || hud.npcDialog) {
         if (hud.bannerMessage && now > sim.bannerClearAtMs) {
-          setUiState((prev) => ({ ...prev, bannerMessage: null }));
+          commitUiState((prev) => ({ ...prev, bannerMessage: null }));
         }
         return;
       }
@@ -2623,6 +2676,7 @@ export function useGameEngine(params: {
         const absDist = Math.abs(distToPlayer);
         const flash = Math.max(0, m.hitFlashMs - dtMs);
         const cd = Math.max(0, m.attackCooldownMs - dtMs);
+        const animTimer = Math.max(0, m.attackAnimTimerMs - dtMs);
         const aggroRange = m.type === MonsterType.QUY_CAU ? 320 : 220;
         const attackRange = 86;
 
@@ -2645,6 +2699,10 @@ export function useGameEngine(params: {
               ageMs: 0,
               maxAgeMs: 950,
             });
+            const burstColor = m.type === MonsterType.QUY_CAU ? '#38bdf8' : '#4ade80';
+            spawnQiBurst(player.x, player.y + 46, 8, burstColor);
+            const nextAtkState =
+              Math.floor(phase) % 2 === 1 ? MonsterActionState.BLAST : MonsterActionState.SLASH;
             return {
               ...m,
               x: kbMovedX,
@@ -2652,6 +2710,20 @@ export function useGameEngine(params: {
               facingRight: distToPlayer > 0,
               hitFlashMs: flash,
               attackCooldownMs: m.type === MonsterType.QUY_CAU ? 1250 : 1500,
+              actionState: nextAtkState,
+              attackAnimTimerMs: 440,
+              animPhase: phase,
+            };
+          }
+          if (animTimer > 0) {
+            return {
+              ...m,
+              x: kbMovedX,
+              knockbackVx: nextKb,
+              facingRight: distToPlayer > 0,
+              hitFlashMs: flash,
+              attackCooldownMs: cd,
+              attackAnimTimerMs: animTimer,
               animPhase: phase,
             };
           }
@@ -2662,6 +2734,20 @@ export function useGameEngine(params: {
             facingRight: distToPlayer > 0,
             hitFlashMs: flash,
             attackCooldownMs: cd,
+            actionState: MonsterActionState.IDLE,
+            attackAnimTimerMs: 0,
+            animPhase: phase,
+          };
+        }
+        if (animTimer > 0) {
+          return {
+            ...m,
+            x: kbMovedX,
+            knockbackVx: nextKb,
+            facingRight: distToPlayer > 0,
+            hitFlashMs: flash,
+            attackCooldownMs: cd,
+            attackAnimTimerMs: animTimer,
             animPhase: phase,
           };
         }
@@ -2675,6 +2761,9 @@ export function useGameEngine(params: {
             facingRight: dir > 0,
             hitFlashMs: flash,
             attackCooldownMs: cd,
+            actionState: MonsterActionState.WALK,
+            attackAnimTimerMs: 0,
+            walkFrameIndex: Math.floor(phase * 2.6) % 5,
             animPhase: phase,
           };
         }
@@ -2696,6 +2785,9 @@ export function useGameEngine(params: {
           facingRight: nextDir > 0,
           hitFlashMs: flash,
           attackCooldownMs: cd,
+          actionState: MonsterActionState.WALK,
+          attackAnimTimerMs: 0,
+          walkFrameIndex: Math.floor(phase * 1.4) % 4,
           animPhase: phase,
         };
       });
@@ -2775,6 +2867,12 @@ export function useGameEngine(params: {
         portalDest !== hud.portalDestination ||
         nearShrine !== hud.nearShrine;
 
+      const milestoneChanged =
+        quest !== hud.quest ||
+        currentMap !== hud.currentMap ||
+        player.level !== hud.player.level ||
+        player.bagItems.length !== hud.player.bagItems.length;
+
       if (
         hudStatsChanged ||
         nearChanged ||
@@ -2783,7 +2881,7 @@ export function useGameEngine(params: {
         currentMap !== hud.currentMap
       ) {
         sim.hasUnsavedChanges = true;
-        setUiState((prev) => ({
+        commitUiState((prev) => ({
           ...prev,
           currentMap,
           player,
@@ -2801,15 +2899,37 @@ export function useGameEngine(params: {
       if (Math.abs(cleanedVx) > 25) {
         sim.hasUnsavedChanges = true;
       }
+
+      if (sim.hasUnsavedChanges && (milestoneChanged || now - sim.lastLocalSyncAtMs >= 1000)) {
+        saveLocalCharacter(
+          {
+            ...uiStateRef.current,
+            currentMap,
+            player,
+            quest,
+          },
+          isOfflineMode ? null : currentUserId,
+          !isOfflineMode
+        );
+        sim.lastLocalSyncAtMs = now;
+      }
+
       sim.periodicSaveAccumulatorMs += dtMs;
-      if (sim.periodicSaveAccumulatorMs >= 8000) {
+      if (milestoneChanged || sim.periodicSaveAccumulatorMs >= 2500) {
         sim.periodicSaveAccumulatorMs = 0;
         if (sim.hasUnsavedChanges) {
           void performSave(false, false);
         }
       }
     },
-    [applyPlayerHitInRadius, performSave, spawnQiBurst]
+    [
+      applyPlayerHitInRadius,
+      commitUiState,
+      currentUserId,
+      isOfflineMode,
+      performSave,
+      spawnQiBurst,
+    ]
   );
 
   // Desktop keyboard bindings (WASD/Arrows, Space, J/Enter, 1-4, E, H, P)
@@ -2941,5 +3061,6 @@ export function useGameEngine(params: {
     toggleSound,
     toggleMusic,
     saveNow,
+    flushSaveBeforeExit,
   };
 }

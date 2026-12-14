@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { Cloud, Lock, UserCircle2 } from 'lucide-react';
 import { auth } from '../game/firebase';
+import { getLocalCharacterSummary } from '../game/GameSaveRepository';
 
 interface AuthScreenProps {
   onPlayOffline: () => void;
@@ -10,6 +11,7 @@ interface AuthScreenProps {
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onPlayOffline }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const localSummary = useMemo(() => getLocalCharacterSummary(), []);
 
   const handleGoogleSignIn = async () => {
     setErrorMessage(null);
@@ -125,9 +127,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onPlayOffline }) => {
           <button
             type="button"
             onClick={onPlayOffline}
-            className="text-xs text-slate-400 hover:text-slate-200 underline underline-offset-4 transition-colors cursor-pointer py-1"
+            className="text-xs text-slate-300 hover:text-[#fbbf24] underline underline-offset-4 transition-colors cursor-pointer py-1"
           >
-            Chơi nhanh chế độ cục bộ (trên trình duyệt)
+            {localSummary
+              ? `Tiếp tục chơi cục bộ (${localSummary.name} · Cấp ${localSummary.level})`
+              : 'Chơi nhanh chế độ cục bộ (trên trình duyệt)'}
           </button>
         </div>
       </div>

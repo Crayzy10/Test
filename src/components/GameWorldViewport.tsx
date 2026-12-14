@@ -43,6 +43,14 @@ interface LoadedCharacterPack {
   hurt: HTMLImageElement;
 }
 
+interface LoadedMobPack {
+  walk: HTMLImageElement[];
+  combatIdle?: HTMLImageElement;
+  attackSlash: HTMLImageElement;
+  attackBlast: HTMLImageElement;
+  aura: HTMLImageElement;
+}
+
 interface LoadedAssets {
   bgHomeSect?: HTMLImageElement;
   groundTienGia?: HTMLImageElement;
@@ -52,8 +60,8 @@ interface LoadedAssets {
   vfxGreenSlash?: HTMLImageElement;
   vfxGreenWave?: HTMLImageElement;
   vfxGreenBurst?: HTMLImageElement;
-  mobLonRung?: HTMLImageElement;
-  mobQuyCau?: HTMLImageElement;
+  mobLonRung: LoadedMobPack;
+  mobQuyCau: LoadedMobPack;
   bossWalk: HTMLImageElement[];
   bossSlash?: HTMLImageElement;
   bossBlast?: HTMLImageElement;
@@ -116,8 +124,31 @@ export const GameWorldViewport: React.FC<GameWorldViewportProps> = ({
       vfxGreenSlash: loadImg('/assets/game/vfx_green_slash.png'),
       vfxGreenWave: loadImg('/assets/game/vfx_green_wave.png'),
       vfxGreenBurst: loadImg('/assets/game/vfx_green_burst.png'),
-      mobLonRung: loadImg('/assets/game/mob_lon_rung.png'),
-      mobQuyCau: loadImg('/assets/game/mob_quy_cau.png'),
+      mobLonRung: {
+        walk: [
+          loadImg('/assets/game/sprites/mobs/lon_rung/walk_1.png'),
+          loadImg('/assets/game/sprites/mobs/lon_rung/walk_2.png'),
+          loadImg('/assets/game/sprites/mobs/lon_rung/walk_3.png'),
+          loadImg('/assets/game/sprites/mobs/lon_rung/walk_4.png'),
+          loadImg('/assets/game/sprites/mobs/lon_rung/walk_5.png'),
+        ],
+        attackSlash: loadImg('/assets/game/sprites/mobs/lon_rung/attack_slash.png'),
+        attackBlast: loadImg('/assets/game/sprites/mobs/lon_rung/attack_blast.png'),
+        aura: loadImg('/assets/game/sprites/mobs/lon_rung/aura.png'),
+      },
+      mobQuyCau: {
+        walk: [
+          loadImg('/assets/game/sprites/mobs/quy_cau/walk_1.png'),
+          loadImg('/assets/game/sprites/mobs/quy_cau/walk_2.png'),
+          loadImg('/assets/game/sprites/mobs/quy_cau/walk_3.png'),
+          loadImg('/assets/game/sprites/mobs/quy_cau/walk_4.png'),
+          loadImg('/assets/game/sprites/mobs/quy_cau/walk_5.png'),
+        ],
+        combatIdle: loadImg('/assets/game/sprites/mobs/quy_cau/combat_idle.png'),
+        attackSlash: loadImg('/assets/game/sprites/mobs/quy_cau/attack_slash.png'),
+        attackBlast: loadImg('/assets/game/sprites/mobs/quy_cau/attack_blast.png'),
+        aura: loadImg('/assets/game/sprites/mobs/quy_cau/aura.png'),
+      },
       bossWalk: [
         loadImg('/assets/game/boss_walk_1.png'),
         loadImg('/assets/game/boss_walk_2.png'),
@@ -1205,14 +1236,51 @@ function drawMonsterSpriteAndBar(
   screenW: number
 ) {
   const isHit = monster.hitFlashMs > 0;
-  const stepBob = monster.type === MonsterType.MA_TON ? 0 : Math.abs(Math.sin(monster.animPhase)) * 3.5;
+  const isWalking = monster.actionState === MonsterActionState.WALK;
+  const stepBob =
+    monster.type === MonsterType.MA_TON || !isWalking
+      ? 0
+      : Math.abs(Math.sin(monster.animPhase * 1.4)) * 3;
 
   let sprite: HTMLImageElement | undefined;
+  let targetH = 92;
+  let scaleX = 1;
+  let scaleY = 1;
+
   if (monster.type === MonsterType.LON_RUNG) {
-    sprite = assets.mobLonRung;
+    const pack = assets.mobLonRung;
+    if (monster.actionState === MonsterActionState.SLASH) {
+      sprite = pack.attackSlash;
+      targetH = 102;
+    } else if (monster.actionState === MonsterActionState.BLAST) {
+      sprite = pack.attackBlast;
+      targetH = 98;
+    } else if (monster.actionState === MonsterActionState.WALK) {
+      sprite = pack.walk[Math.min(4, Math.max(0, monster.walkFrameIndex))];
+      targetH = 90;
+    } else {
+      sprite = pack.walk[0];
+      targetH = 90;
+      scaleY = 1 + 0.018 * Math.sin(timeSec * 3.5);
+    }
   } else if (monster.type === MonsterType.QUY_CAU) {
-    sprite = assets.mobQuyCau;
+    const pack = assets.mobQuyCau;
+    if (monster.actionState === MonsterActionState.SLASH) {
+      sprite = pack.attackSlash;
+      targetH = 108;
+    } else if (monster.actionState === MonsterActionState.BLAST) {
+      sprite = pack.attackBlast;
+      targetH = 104;
+    } else if (monster.actionState === MonsterActionState.WALK) {
+      sprite = pack.walk[Math.min(4, Math.max(0, monster.walkFrameIndex))];
+      targetH = 94;
+    } else {
+      sprite = pack.combatIdle ?? pack.walk[0];
+      targetH = 96;
+      scaleY = 1 + 0.018 * Math.sin(timeSec * 4);
+    }
   } else {
+    targetH = 124;
     if (monster.actionState === MonsterActionState.SLASH) {
       sprite = assets.bossSlash ?? assets.bossWalk[0];
     } else if (monster.actionState === MonsterActionState.BLAST) {
@@ -1224,11 +1292,11 @@ function drawMonsterSpriteAndBar(
     }
   }
 
-  const targetH =
-    monster.type === MonsterType.LON_RUNG ? 74 : monster.type === MonsterType.QUY_CAU ? 96 : 124;
-  const drawTop = groundY - targetH + 4 - stepBob;
+  const drawHeight = targetH * scaleY;
+  const drawBottomY = groundY + 4 - stepBob;
+  const drawTop = drawBottomY - drawHeight;
   const shadowW =
-    monster.type === MonsterType.LON_RUNG ? 82 : monster.type === MonsterType.QUY_CAU ? 106 : 108;
+    monster.type === MonsterType.LON_RUNG ? 80 : monster.type === MonsterType.QUY_CAU ? 102 : 108;
 
   drawSoftShadow(ctx, screenX, groundY + 1, shadowW, 18);
 
@@ -1241,16 +1309,30 @@ function drawMonsterSpriteAndBar(
     ctx.ellipse(screenX, groundY - 1, 54 * pulse, 11 * pulse, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  } else if (
+    monster.actionState === MonsterActionState.SLASH ||
+    monster.actionState === MonsterActionState.BLAST
+  ) {
+    ctx.save();
+    ctx.strokeStyle =
+      monster.type === MonsterType.QUY_CAU
+        ? 'rgba(56,189,248,0.62)'
+        : 'rgba(74,222,128,0.62)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(screenX, groundY, shadowW * 0.56, 10, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   if (isReady(sprite)) {
     const aspect = sprite.naturalWidth / Math.max(1, sprite.naturalHeight);
-    const targetW = targetH * aspect;
+    const targetW = targetH * aspect * scaleX;
     ctx.save();
-    ctx.translate(screenX, drawTop + targetH * 0.5);
+    ctx.translate(screenX, drawTop + drawHeight * 0.5);
     if (!monster.facingRight) ctx.scale(-1, 1);
     ctx.globalAlpha = isHit ? 0.6 : 1;
-    ctx.drawImage(sprite, -targetW / 2, -targetH / 2, targetW, targetH);
+    ctx.drawImage(sprite, -targetW / 2, -drawHeight / 2, targetW, drawHeight);
     ctx.restore();
   }
 

@@ -32,6 +32,8 @@ export interface LoadedCharacterData {
   skillProgress: SavedSkillProgress[];
   soundEnabled: boolean;
   musicEnabled: boolean;
+  updatedAtMs: number;
+  pendingCloudSync: boolean;
 }
 
 const CHARACTER_DOC_ID = 'main';
@@ -209,6 +211,12 @@ function parseCharacterData(data: Record<string, unknown>): LoadedCharacterData 
     isMinimized: Boolean(data.questMinimized),
   };
 
+  const rawUpdatedAt = data.updatedAt as { toMillis?: () => number } | undefined;
+  const updatedAtMs =
+    typeof rawUpdatedAt?.toMillis === 'function'
+      ? rawUpdatedAt.toMillis()
+      : Number(data.savedAtMs) || 0;
+
   return {
     player,
     currentMap,
@@ -216,6 +224,8 @@ function parseCharacterData(data: Record<string, unknown>): LoadedCharacterData 
     skillProgress,
     soundEnabled: typeof data.soundEnabled === 'boolean' ? data.soundEnabled : true,
     musicEnabled: typeof data.musicEnabled === 'boolean' ? data.musicEnabled : true,
+    updatedAtMs,
+    pendingCloudSync: Boolean(data.pendingCloudSync),
   };
 }
 
@@ -335,10 +345,94 @@ export class GameSaveRepository {
   }
 }
 
-// Local session backup repository for offline/unauthenticated mode
+// Local session & mirror backup repository
 const LOCAL_SAVE_KEY = 'tien_kiem_ky_local_save_v1';
+const CLOUD_MIRROR_PREFIX = 'tien_kiem_ky_cloud_mirror_v1_';
+const OFFLINE_ACTIVE_KEY = 'tien_kiem_ky_offline_active_v1';
 
-export function saveLocalCharacter(state: GameUiState): void {
+function storageKeyForUser(userId?: string | null): string {
+  return userId ? `${CLOUD_MIRROR_PREFIX}${userId}` : LOCAL_SAVE_KEY;
+}
+
+export function isOfflineSessionActive(): boolean {
+  try {
+    return localStorage.getItem(OFFLINE_ACTIVE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setOfflineSessionActive(active: boolean): void {
+  try {
+    if (active) {
+      localStorage.setItem(OFFLINE_ACTIVE_KEY, '1');
+    } else {
+      localStorage.removeItem(OFFLINE_ACTIVE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function serializeLoadedToLocal(
+  loaded: LoadedCharacterData,
+  userId?: string | null,
+  pendingCloudSync = false
+): void {
+  try {
+    const p = loaded.player;
+    const payload = {
+      name: p.name,
+      cultivatorClass: p.cultivatorClass,
+      gender: p.gender,
+      currentMap: loaded.currentMap,
+      level: p.level,
+      exp: p.exp,
+      expToNext: p.expToNext,
+      linhThach: p.linhThach,
+      sucManh: p.sucManh,
+      khiVan: p.khiVan,
+      hpUpgrades: p.hpUpgrades,
+      kiUpgrades: p.kiUpgrades,
+      atkUpgrades: p.atkUpgrades,
+      defUpgrades: p.defUpgrades,
+      critUpgrades: p.critUpgrades,
+      baseMaxHp: p.baseMaxHp,
+      baseMaxKi: p.baseMaxKi,
+      baseAtk: p.baseAtk,
+      baseCritPercent: p.baseCritPercent,
+      baseDef: p.baseDef,
+      currentHp: p.currentHp,
+      currentKi: p.currentKi,
+      posX: p.x,
+      posY: p.y,
+      questStage: loaded.quest.stage,
+      boarsKilled: loaded.quest.boarsKilled,
+      houndsKilled: loaded.quest.houndsKilled,
+      bossKilled: loaded.quest.bossKilled,
+      questMinimized: loaded.quest.isMinimized,
+      soundEnabled: loaded.soundEnabled,
+      musicEnabled: loaded.musicEnabled,
+      equippedItems: Object.fromEntries(
+        Object.entries(p.equippedItems).map(([k, v]) => [k, v ? itemToMap(v) : null])
+      ),
+      bagItems: p.bagItems.map(itemToMap),
+      skills: loaded.skillProgress,
+      savedAtMs: loaded.updatedAtMs || Date.now(),
+      pendingCloudSync,
+    };
+    localStorage.setItem(storageKeyForUser(userId), JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function saveLocalCharacter(
+  state: GameUiState,
+  userId?: string | null,
+  pendingCloudSync = true
+): void {
+  if (!state.hasSelectedClass) return;
   try {
     const payload = {
       name: state.player.name,
@@ -377,20 +471,28 @@ export function saveLocalCharacter(state: GameUiState): void {
       ),
       bagItems: state.player.bagItems.map(itemToMap),
       skills: state.lockedSkills.map(skillToMap),
+      savedAtMs: Date.now(),
+      pendingCloudSync,
     };
-    localStorage.setItem(LOCAL_SAVE_KEY, JSON.stringify(payload));
+    localStorage.setItem(storageKeyForUser(userId), JSON.stringify(payload));
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export function loadLocalCharacter(): LoadedCharacterData | null {
+export function loadLocalCharacter(userId?: string | null): LoadedCharacterData | null {
   try {
-    const raw = localStorage.getItem(LOCAL_SAVE_KEY);
+    const raw = localStorage.getItem(storageKeyForUser(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     return parseCharacterData(parsed);
   } catch {
     return null;
   }
+}
+
+export function getLocalCharacterSummary(): { name: string; level: number } | null {
+  const data = loadLocalCharacter(null);
+  if (!data) return null;
+  return { name: data.player.name, level: data.player.level };
 }
